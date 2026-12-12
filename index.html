@@ -12,7 +12,7 @@
   canvas { display:block; }
   #menu { position:fixed; inset:0; overflow-y:auto; display:flex; justify-content:center; align-items:flex-start;
     padding:4vh 20px 40px; z-index:10; background: radial-gradient(ellipse at 50% 0%, #3d0b18 0%, #0b0a0f 62%); }
-  .card { max-width: 680px; width:100%; }
+  .card { max-width: 700px; width:100%; }
   h1 { font-family: "Arial Black", Impact, system-ui, sans-serif; font-weight:900; font-style:italic;
     font-size: clamp(64px, 16vw, 140px); line-height:0.9; margin: 10px 0 6px; letter-spacing: 2px;
     color: var(--red); -webkit-text-stroke: 3px var(--gold); text-shadow: 0 0 30px rgba(255,45,74,0.5), 6px 6px 0 #000; }
@@ -20,6 +20,7 @@
   .how { list-style:none; padding:0; margin: 0 0 20px; display:grid; gap:10px; }
   .how li { background: rgba(255,255,255,0.05); border-left: 4px solid var(--red); padding: 10px 14px; border-radius: 6px; font-size: 16px; line-height: 1.45; }
   .how b { color: var(--gold); }
+  .how .h { color:#ff4d6a; } .how .m { color:#ffd34a; } .how .g { color:#4de1ff; }
   .opts { display:flex; gap: 18px; flex-wrap: wrap; margin: 0 0 18px; }
   .opts label { display:flex; align-items:center; gap:8px; font-size:16px; cursor:pointer; }
   .opts input { width:22px; height:22px; accent-color: var(--red); }
@@ -43,11 +44,11 @@
   <h1>GUN FU</h1>
   <p class="tag">Mixed reality bullet ballet · Quest 3 / 3S</p>
   <ul class="how">
-    <li><b>Two guns, both triggers.</b> Monsters charge from the <b>front</b>, then the <b>sides</b>, then from <b>behind</b>. Listen for them and watch the red chevrons and floor ring.</li>
-    <li><b>No reloading.</b> When a gun runs dry, <b>flick your wrist</b> to throw it away (or squeeze grip). A fresh gun drops out of the sky into that hand: pistol, SMG, shotgun or hand cannon.</li>
-    <li><b>Thrown guns are weapons.</b> Hit a monster with an empty gun for a <b>GUN FU</b> kill. Big score, big meter.</li>
-    <li><b>Bullet time.</b> Kills fill the gold meter. When it's full press <b>A or X</b> to slow the world down.</li>
-    <li>Every wave is faster. Clearing a wave heals a heart. Headshots count for more.</li>
+    <li><b>Hold the grips to hold your guns.</b> One gun per hand, fire with the triggers. Monsters charge out of rifts in front of you, then beside you, then behind you. Every wave is faster.</li>
+    <li><b>Let go to reload.</b> Relax your grip and the gun drops. Make a throwing motion as you let go and it flies: a thrown gun that hits is a <b>GUN FU</b> kill.</li>
+    <li><b>Catch your reload.</b> A fresh gun is tossed at your hand. Squeeze the grip as the ring closes around your hand. Miss it and it appears in your hand a second later.</li>
+    <li><b>Pick a door.</b> After each wave, shoot one of two doors: <span class="h">Health</span>, <span class="m">Meter</span> or <span class="g">Gun</span>. Clear the next wave to claim it, then shoot 1 of 3 boon cards.</li>
+    <li><b>Bullet time.</b> Kills fill the gold meter. When it's full press <b>A or X</b>.</li>
   </ul>
   <div class="opts">
     <label><input type="checkbox" id="optLaser" checked> Laser sights</label>
@@ -56,12 +57,12 @@
   </div>
   <button id="startXR" disabled>Checking for mixed reality…</button>
   <button id="startDesk">Desktop test mode (mouse + keyboard)</button>
-  <p class="safety">Clear about 2&nbsp;m around you, you'll be spinning. Wear your wrist straps: a quick wrist flick is enough to throw, so never let go of the controllers.</p>
+  <p class="safety">Clear about 2&nbsp;m around you. To drop or throw a gun, just lift your middle finger off the grip button. Keep hold of the controller itself and wear the wrist straps.</p>
   <p class="small">Best score: <span id="best">0</span><br>Put a <code>music.mp3</code> in the same folder to play your own track instead of the built-in beat.</p>
 </div></div>
 <div id="deskHud"><div id="cross"></div>
-  <div id="deskHelp">Click to lock mouse · <b>Left click</b> right gun · <b>Right click</b> left gun<br>
-  <b>E / Q</b> throw empty right / left gun · <b>Space</b> bullet time · arrow keys also turn</div></div>
+  <div id="deskHelp">Click to lock mouse · <b>Left click</b> right gun · <b>Right click</b> left gun · <b>Space</b> bullet time<br>
+  <b>E / Q</b> right / left grip: let go of a gun, or catch an incoming one · <b>Shift+E / Shift+Q</b> throw · arrow keys turn</div></div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -71,34 +72,41 @@ import * as THREE from 'three';
 
 /* =====================================================================
    GUN FU — mixed reality bullet ballet (Quest 3 / 3S, WebXR immersive-ar)
-   Tweak the numbers in CFG / GUNS / MTYPES / waveConfig() to tune it.
+   v2: hold grip to hold a gun, catch your reloads, roguelike doors + boons.
+   Balance lives in CFG, GUNS, MTYPES, waveConfig() and TUNE.
    ===================================================================== */
 
 const CFG = {
-  spawnDist: 6.0,     // metres from you to each portal
+  spawnDist: 12.0,    // metres from you to each portal (v1 was 6)
+  portalScale: 1.5,   // portals are bigger so they still read at 12 m
   stopDist: 0.95,     // monsters stop this close to attack
-  maxHearts: 5,
+  baseHP: 100,
   slowScale: 0.22,    // world speed during bullet time
-  slowDuration: 6.0,  // real seconds of bullet time
-  flickSpeed: 1.5,    // hand speed (m/s) that throws an EMPTY gun
-  dropDelay: 0.15,    // pause before the new gun appears
-  dropTime: 0.45,     // how long the new gun takes to fall into your hand
-  dropHeight: 1.3,    // how far above your hand it starts
+  slowDuration: 6.0,  // seconds of bullet time per 100 meter
+  throwSpeed: 1.4,    // hand speed (m/s) as you let go that counts as a throw
+  tossDelay: 0.22,    // pause after letting go before the reload gun is tossed
+  tossTime: 0.7,      // flight time of the reload gun
+  catchEarly: 0.24,   // catch window opens this long before it reaches your hand
+  catchLate: 0.14,    // ...and stays open this long after
+  perfectWin: 0.07,   // within this of arrival = PERFECT catch
+  missPenalty: 1.0,   // miss the catch: the gun appears in your hand after this long
   headMult: 2.5,      // headshot damage multiplier
+  doorDist: 2.3,
+  cardDist: 1.45,
 };
 
 const GUNS = {
-  pistol:  { name: 'PISTOL',      ammo: 8,  auto: false, interval: 0.10, dmg: 1.0,  pellets: 1, spread: 0.010, speed: 75, color: 0x38e8ff, css: '#38e8ff', weight: 45, kick: 0.16, len: 0.19, impulse: 0.6 },
-  smg:     { name: 'SMG',         ammo: 24, auto: true,  interval: 0.07, dmg: 0.6,  pellets: 1, spread: 0.032, speed: 75, color: 0x7dff5a, css: '#7dff5a', weight: 25, kick: 0.07, len: 0.25, impulse: 0.3 },
-  shotgun: { name: 'SHOTGUN',     ammo: 4,  auto: false, interval: 0.40, dmg: 0.55, pellets: 9, spread: 0.085, speed: 60, color: 0xff8a2a, css: '#ff8a2a', weight: 20, kick: 0.42, len: 0.40, impulse: 0.45 },
-  cannon:  { name: 'HAND CANNON', ammo: 5,  auto: false, interval: 0.28, dmg: 4.0,  pellets: 1, spread: 0.0,   speed: 95, color: 0xffd34a, css: '#ffd34a', weight: 10, kick: 0.5,  len: 0.28, impulse: 3.0, pierce: 3 },
+  pistol:  { name: 'PISTOL',      ammo: 8,  auto: false, interval: 0.14, dmg: 1.0,  pellets: 1, spread: 0.010, speed: 75, color: 0x38e8ff, css: '#38e8ff', weight: 45, kick: 0.16, len: 0.19, impulse: 0.6 },
+  smg:     { name: 'SMG',         ammo: 24, auto: true,  interval: 0.08, dmg: 0.6,  pellets: 1, spread: 0.032, speed: 75, color: 0x7dff5a, css: '#7dff5a', weight: 25, kick: 0.07, len: 0.25, impulse: 0.3 },
+  shotgun: { name: 'SHOTGUN',     ammo: 4,  auto: false, interval: 0.42, dmg: 0.55, pellets: 9, spread: 0.085, speed: 60, color: 0xff8a2a, css: '#ff8a2a', weight: 20, kick: 0.42, len: 0.40, impulse: 0.45 },
+  cannon:  { name: 'HAND CANNON', ammo: 5,  auto: false, interval: 0.30, dmg: 4.0,  pellets: 1, spread: 0.0,   speed: 95, color: 0xffd34a, css: '#ffd34a', weight: 10, kick: 0.5,  len: 0.28, impulse: 3.0, pierce: 3 },
 };
 const GUN_TYPES = Object.keys(GUNS);
 
 const MTYPES = {
-  runner:  { hp: 2, speed: 1.0,  scale: 1.06, score: 100, headR: 0.15, bodyR: 0.21, color: 0x141018, emissive: 0x1e050b, eye: 'red',    windup: 0.6 },
-  crawler: { hp: 1, speed: 1.45, scale: 1.0,  score: 150, headR: 0.14, bodyR: 0.19, color: 0x10171b, emissive: 0x06200c, eye: 'green',  windup: 0.45 },
-  brute:   { hp: 9, speed: 0.62, scale: 1.38, score: 400, headR: 0.15, bodyR: 0.23, color: 0x2b1712, emissive: 0x2a0c02, eye: 'orange', windup: 0.85 },
+  runner:  { hp: 2, speed: 1.0,  scale: 1.06, score: 100, hit: 20, headR: 0.15, bodyR: 0.21, color: 0x141018, emissive: 0x1e050b, eye: 'red',    windup: 0.6 },
+  crawler: { hp: 1, speed: 1.45, scale: 1.0,  score: 150, hit: 15, headR: 0.14, bodyR: 0.19, color: 0x10171b, emissive: 0x06200c, eye: 'green',  windup: 0.45 },
+  brute:   { hp: 9, speed: 0.62, scale: 1.38, score: 400, hit: 30, headR: 0.15, bodyR: 0.23, color: 0x2b1712, emissive: 0x2a0c02, eye: 'orange', windup: 0.85 },
 };
 
 function waveConfig(n) {
@@ -120,8 +128,43 @@ function waveConfig(n) {
   };
 }
 
+// ---------------------------------------------------------------- roguelike: doors + boons
+const CATS = {
+  health: { name: 'HEALTH', color: '#ff4d6a', hex: 0xff4d6a },
+  meter:  { name: 'METER',  color: '#ffd34a', hex: 0xffd34a },
+  gun:    { name: 'GUN',    color: '#4de1ff', hex: 0x4de1ff },
+};
+const TUNE = {                     // value at boon level [0, I, II, III]
+  leech:     [0, 0.5, 1, 1.5],     // HP per shot that hits
+  headHeal:  [0, 4, 7, 10],        // HP per headshot
+  waveHeal:  [0, 25, 40, 55],      // % of max HP when you clear a wave
+  hitMeter:  [0, 2, 3.5, 5],       // meter per shot that hits
+  hurtMeter: [0, 40, 65, 90],      // meter when you get hit
+  headMeter: [0, 8, 13, 18],       // meter per headshot
+  regen:     [0, 2, 3.5, 5],       // meter per second during waves
+  cryoTime:  [0, 2.5, 3, 3.5],     // seconds a cryo round freezes
+};
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+const BOONS = [
+  { id: 'vitality',   cat: 'health', name: 'VITALITY',      short: 'VITALITY',   max: 4, lines: L => ['+25 MAX HP', 'AND HEAL 25 NOW'] },
+  { id: 'leech',      cat: 'health', name: 'LEECH',         short: 'LEECH',      max: 3, lines: L => ['EVERY HIT HEALS YOU', `+${TUNE.leech[L]} HP PER HIT`] },
+  { id: 'headhunter', cat: 'health', name: 'HEADHUNTER',    short: 'HEADHUNTER', max: 3, lines: L => ['HEADSHOTS HEAL YOU', `+${TUNE.headHeal[L]} HP EACH`] },
+  { id: 'secondwind', cat: 'health', name: 'SECOND WIND',   short: '2ND WIND',   max: 3, lines: L => ['CLEARING A WAVE HEALS', `${TUNE.waveHeal[L]}% OF MAX HP`] },
+  { id: 'reservoir',  cat: 'meter',  name: 'RESERVOIR',     short: 'RESERVOIR',  max: 2, lines: L => ['BANK MORE BULLET TIME', `MAX METER ${100 + 50 * L}`] },
+  { id: 'momentum',   cat: 'meter',  name: 'MOMENTUM',      short: 'MOMENTUM',   max: 3, lines: L => ['EVERY HIT GIVES METER', `+${TUNE.hitMeter[L]} PER HIT`] },
+  { id: 'adrenaline', cat: 'meter',  name: 'ADRENALINE',    short: 'ADRENALINE', max: 3, lines: L => ['GETTING HIT GIVES METER', `+${TUNE.hurtMeter[L]} PER HIT`] },
+  { id: 'focus',      cat: 'meter',  name: 'FOCUS',         short: 'FOCUS',      max: 3, lines: L => ['HEADSHOTS GIVE METER', `+${TUNE.headMeter[L]} EACH`] },
+  { id: 'stopwatch',  cat: 'meter',  name: 'STOPWATCH',     short: 'STOPWATCH',  max: 3, lines: L => ['METER FILLS BY ITSELF', `+${TUNE.regen[L]} PER SECOND`] },
+  { id: 'hollow',     cat: 'gun',    name: 'HOLLOW POINTS', short: 'DAMAGE',     max: 4, lines: L => ['MORE DAMAGE', `+${25 * L}% TOTAL`] },
+  { id: 'mags',       cat: 'gun',    name: 'EXTENDED MAGS', short: 'MAGS',       max: 3, lines: L => ['MORE AMMO IN EVERY GUN', `+${50 * L}% TOTAL`] },
+  { id: 'gold',       cat: 'gun',    name: 'GOLD BULLET',   short: 'GOLD',       max: 3, lines: L => ['KILLS EVERYTHING IN ITS PATH', `${5 * L}% OF SHOTS`] },
+  { id: 'cryo',       cat: 'gun',    name: 'CRYO ROUND',    short: 'CRYO',       max: 3, lines: L => [L === 1 ? 'FIRST SHOT OF EACH GUN FREEZES' : `FIRST ${L} SHOTS OF EACH GUN FREEZE`, `${TUNE.cryoTime[L]} SECOND FREEZE`] },
+  { id: 'hair',       cat: 'gun',    name: 'HAIR TRIGGER',  short: 'FIRE RATE',  max: 3, lines: L => ['FASTER FIRE RATE', `+${25 * L}% TOTAL`] },
+];
+
 // ---------------------------------------------------------------- helpers
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(), V4 = new THREE.Vector3();
+const MZ = new THREE.Vector3(), DP = new THREE.Vector3(), DD = new THREE.Vector3(), PV = new THREE.Vector3(), GB = new THREE.Vector3();
 const Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion();
 const M4 = new THREE.Matrix4(), S3 = new THREE.Vector3(), E1 = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0), ZAX = new THREE.Vector3(0, 0, 1), NEGZ = new THREE.Vector3(0, 0, -1);
@@ -133,25 +176,46 @@ function lerpAngle(a, b, t) { let d = b - a; while (d > Math.PI) d -= 2 * Math.P
 const easeOutBack = k => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
 const easeOutCubic = k => 1 - Math.pow(1 - k, 3);
 const now = () => performance.now() / 1000;
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 // ---------------------------------------------------------------- shared state
 const game = {
   state: 'menu', stateT: 0, time: 0, introStep: 0,
-  wave: 0, waveCfg: null, hearts: CFG.maxHearts, score: 0, kills: 0, headshots: 0, throwKills: 0,
+  wave: 0, waveCfg: null, hp: CFG.baseHP, score: 0, kills: 0, headshots: 0, throwKills: 0, goldKills: 0, perfects: 0,
   combo: 0, bestCombo: 0, lastKillT: -99, recentKills: [],
-  meter: 0, slow: 0, timeScale: 1, invuln: 0, hurtFx: 0, nextBeat: 0,
-  spawnQueue: [], spawnTimer: 0,
+  meter: 0, slow: 0, timeScale: 1, invuln: 0, hurtFx: 0, nextBeat: 0, healAcc: 0, healT: 0, hintEmpty: false,
+  spawnQueue: [], spawnTimer: 0, pending: null, choice: null, boons: {},
   center: new THREE.Vector3(), front: new THREE.Vector3(0, 0, -1), right: new THREE.Vector3(1, 0, 0),
   dirs: [new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)],
   active: [false, false, false, false],
-  gripHold: 0, resultsReady: false, newBest: false,
+  resultsReady: false, newBest: false,
+};
+const lv = id => game.boons[id] || 0;
+const stat = {
+  maxHP: () => CFG.baseHP + 25 * lv('vitality'),
+  maxMeter: () => 100 + 50 * lv('reservoir'),
+  dmgMult: () => 1 + 0.25 * lv('hollow'),
+  ammoMult: () => 1 + 0.5 * lv('mags'),
+  rateMult: () => 1 + 0.25 * lv('hair'),
+  goldChance: () => 0.05 * lv('gold'),
+  cryoShots: () => lv('cryo'),
+  cryoTime: () => TUNE.cryoTime[lv('cryo')] || 2.5,
+  leech: () => TUNE.leech[lv('leech')],
+  headHeal: () => TUNE.headHeal[lv('headhunter')],
+  waveHeal: () => TUNE.waveHeal[lv('secondwind')] / 100,
+  hitMeter: () => TUNE.hitMeter[lv('momentum')],
+  hurtMeter: () => TUNE.hurtMeter[lv('adrenaline')],
+  headMeter: () => TUNE.headMeter[lv('focus')],
+  regen: () => TUNE.regen[lv('stopwatch')],
 };
 const monsters = [];
 const thrownGuns = [];
 const head = { pos: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), fwd: new THREE.Vector3(0, 0, -1),
   up: new THREE.Vector3(0, 1, 0), fwdFlat: new THREE.Vector3(0, 0, -1), rightFlat: new THREE.Vector3(1, 0, 0) };
 let isDesktop = false, paused = false, xrMode = null;
-let stepBudget = 2, tinkBudget = 2;
+let stepBudget = 2, tinkBudget = 2, lastHealSfx = 0;
+const choosing = () => game.state === 'boon' || game.state === 'doors';
+const reloadsOn = () => game.state === 'intro' || game.state === 'wave' || game.state === 'cleared' || choosing();
 
 // ---------------------------------------------------------------- menu / options
 const $ = id => document.getElementById(id);
@@ -182,14 +246,14 @@ const keyLight = new THREE.DirectionalLight(0xffffff, 2.0); keyLight.position.se
 // dark arena for desktop test / VR fallback (hidden in passthrough)
 const backdrop = new THREE.Group(); backdrop.visible = false; scene.add(backdrop);
 {
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 48), new THREE.MeshLambertMaterial({ color: 0x17131e }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshLambertMaterial({ color: 0x17131e }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.004; backdrop.add(floor);
-  const grid = new THREE.GridHelper(32, 32, 0x6a2236, 0x2a1626); grid.position.y = -0.002; backdrop.add(grid);
+  const grid = new THREE.GridHelper(60, 60, 0x6a2236, 0x2a1626); grid.position.y = -0.002; backdrop.add(grid);
 }
 function setBackdrop(on) {
   backdrop.visible = on;
   scene.background = on ? new THREE.Color(0x0a0810) : null;
-  scene.fog = on ? new THREE.Fog(0x0a0810, 8, 22) : null;
+  scene.fog = on ? new THREE.Fog(0x0a0810, 14, 34) : null;
 }
 
 // full-view tint for bullet time + damage (head-locked)
@@ -211,15 +275,16 @@ overlay.renderOrder = 1000; overlay.frustumCulled = false; overlay.visible = fal
 
 // ---------------------------------------------------------------- canvas helpers
 const FONT = '"Arial Black", "Helvetica Neue", Arial, sans-serif';
-function canvasPlane(w, h, pw, ph, order = 1010) {
+function canvasPlane(w, h, pw, ph, order = 1010, depthTest = false) {
   const canvas = document.createElement('canvas'); canvas.width = pw; canvas.height = ph;
   const ctx = canvas.getContext('2d');
   const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest, side: THREE.DoubleSide, fog: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   mesh.renderOrder = order; mesh.frustumCulled = false;
   return { canvas, ctx, tex, mat, mesh };
 }
+function disposePlane(p) { if (p.mesh.parent) p.mesh.parent.remove(p.mesh); p.mesh.geometry.dispose(); p.tex.dispose(); p.mat.dispose(); }
 function roundRect(c, x, y, w, h, r) {
   c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
   c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
@@ -240,6 +305,24 @@ function drawHeart(c, x, y, s, fill) {
   c.bezierCurveTo(s * 0.95, -s * 1.15, s * 1.35, 0, 0, s * 0.9);
   c.closePath(); c.fillStyle = fill; c.fill(); c.restore();
 }
+function drawIcon(c, cat, x, y, s, color) {
+  c.save(); c.translate(x, y); c.fillStyle = color; c.strokeStyle = color;
+  if (cat === 'health') drawHeart(c, 0, s * 0.06, s * 0.6, color);
+  else if (cat === 'meter') {         // hourglass
+    c.lineWidth = Math.max(2, s * 0.09); c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-s * 0.4, -s * 0.6); c.lineTo(s * 0.4, -s * 0.6); c.moveTo(-s * 0.4, s * 0.6); c.lineTo(s * 0.4, s * 0.6); c.stroke();
+    c.beginPath(); c.moveTo(-s * 0.32, -s * 0.5); c.lineTo(s * 0.32, -s * 0.5); c.lineTo(s * 0.05, -s * 0.03); c.lineTo(-s * 0.05, -s * 0.03); c.closePath(); c.fill();
+    c.globalAlpha = 0.45;
+    c.beginPath(); c.moveTo(-s * 0.05, s * 0.03); c.lineTo(s * 0.05, s * 0.03); c.lineTo(s * 0.32, s * 0.5); c.lineTo(-s * 0.32, s * 0.5); c.closePath(); c.fill();
+    c.globalAlpha = 1;
+  } else {                            // bullet
+    const w = s * 0.24, h = s * 0.6;
+    c.beginPath(); c.moveTo(-w, h); c.lineTo(-w, -h * 0.1); c.quadraticCurveTo(-w, -h * 0.8, 0, -h * 1.02);
+    c.quadraticCurveTo(w, -h * 0.8, w, -h * 0.1); c.lineTo(w, h); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(-w, -h * 0.12, w * 2, h * 0.1); c.fillRect(-w, h * 0.62, w * 2, h * 0.14);
+  }
+  c.restore();
+}
 function makeFlashTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -248,6 +331,32 @@ function makeFlashTexture() {
   for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; const r = i % 2 ? 20 : 64; x.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
   x.closePath(); x.fill();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function boonTags() { return BOONS.filter(b => lv(b.id) > 0).map(b => ({ text: `${b.short} ${ROMAN[lv(b.id)]}`, color: CATS[b.cat].color })); }
+function drawTags(c, tags, x, y, maxW, size) {
+  let s = size, total = 0;
+  for (;;) {
+    c.font = `800 ${s}px ${FONT}`; total = 0;
+    for (let i = 0; i < tags.length; i++) total += c.measureText(tags[i].text).width + (i ? s * 0.9 : 0);
+    if (total <= maxW || s <= 14) break; s -= 2;
+  }
+  c.textAlign = 'left'; let cx = x;
+  for (let i = 0; i < tags.length; i++) { if (i) cx += s * 0.9; c.fillStyle = tags[i].color; c.fillText(tags[i].text, cx, y); cx += c.measureText(tags[i].text).width; }
+}
+function drawTagsCentered(c, tags, cx, y, maxW, size, lineH) {
+  c.font = `800 ${size}px ${FONT}`; const gap = size * 0.9;
+  const lines = [[]]; let w = 0;
+  for (const tg of tags) {
+    const tw = c.measureText(tg.text).width, cur = lines[lines.length - 1];
+    if (cur.length && w + gap + tw > maxW) { lines.push([tg]); w = tw; }
+    else { w += (cur.length ? gap : 0) + tw; cur.push(tg); }
+  }
+  c.textAlign = 'left';
+  lines.forEach((ln, li) => {
+    let tot = 0; ln.forEach((tg, i) => { tot += c.measureText(tg.text).width + (i ? gap : 0); });
+    let x = cx - tot / 2;
+    ln.forEach((tg, i) => { if (i) x += gap; c.fillStyle = tg.color; c.fillText(tg.text, x, y + li * lineH); x += c.measureText(tg.text).width; });
+  });
 }
 
 // ---------------------------------------------------------------- particles
@@ -312,8 +421,8 @@ class Particles {
   }
 }
 const inkFx = new Particles(700, false, 19);
-const sparkFx = new Particles(600, true, 21);
-const featherFx = new Particles(160, false, 20);
+const sparkFx = new Particles(800, true, 21);
+const featherFx = new Particles(200, false, 20);
 const EYE_COL = { red: [1, 0.2, 0.2], green: [0.6, 1, 0.2], orange: [1, 0.6, 0.1] };
 
 // ---------------------------------------------------------------- guns
@@ -325,17 +434,19 @@ const gunMats = {
 };
 const meterMat = new THREE.MeshBasicMaterial({ color: 0x3a2a08 });
 const flashMat = new THREE.MeshBasicMaterial({ map: makeFlashTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const laserMat = new THREE.ShaderMaterial({
-  uniforms: { uColor: { value: new THREE.Color(0xff2040) }, uAlpha: { value: 0.6 } },
-  vertexShader: `varying float vZ; void main(){ vZ = position.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform vec3 uColor; uniform float uAlpha; varying float vZ;
-    void main(){ float a = pow(clamp(1.0 + vZ, 0.0, 1.0), 2.0) * uAlpha; gl_FragColor = vec4(uColor, a); }`,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-});
+function mkLaserMat(hex, alpha) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(hex) }, uAlpha: { value: alpha } },
+    vertexShader: `varying float vZ; void main(){ vZ = position.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uAlpha; varying float vZ;
+      void main(){ float a = pow(clamp(1.0 + vZ, 0.0, 1.0), 2.0) * uAlpha; gl_FragColor = vec4(uColor, a); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+const laserMat = mkLaserMat(0xff2040, 0.6), laserGold = mkLaserMat(0xffc020, 1.0), laserIce = mkLaserMat(0x40d8ff, 0.85);
 const laserGeo = new THREE.BoxGeometry(0.0022, 0.0022, 1); laserGeo.translate(0, 0, -0.5);
 const flashGeoA = new THREE.PlaneGeometry(0.15, 0.15);
 const flashGeoB = new THREE.PlaneGeometry(0.2, 0.08);
-const beamGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 8, 1, true); beamGeo.translate(0, 0.5, 0);
 const boxG = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 function cylZ(r, l, seg = 12) { const g = new THREE.CylinderGeometry(r, r, l, seg); g.rotateX(Math.PI / 2); return g; }
 
@@ -392,7 +503,10 @@ function getGunTemplate(type) {
 
 class Gun {
   constructor(type) {
-    this.type = type; this.def = GUNS[type]; this.ammo = this.def.ammo;
+    this.type = type; this.def = GUNS[type];
+    this.maxAmmo = Math.max(1, Math.round(this.def.ammo * stat.ammoMult())); this.ammo = this.maxAmmo;
+    this.goldNext = Math.random() < stat.goldChance();     // GOLD BULLET boon: is the chambered round gold?
+    this.freezeLeft = stat.cryoShots();                      // CRYO ROUND boon: first N shots freeze
     this.mesh = getGunTemplate(type).clone();
     this.muzzle = this.mesh.getObjectByName('muzzle');
     this.ejectPt = this.mesh.getObjectByName('eject');
@@ -405,50 +519,68 @@ class Gun {
     this.dmat = new THREE.MeshBasicMaterial({ map: this.dtex, transparent: true, depthWrite: false, fog: false });
     dm.material = this.dmat;
     this.state = 'new'; this.vel = new THREE.Vector3(); this.prev = new THREE.Vector3();
-    this.spinAxis = new THREE.Vector3(1, 0, 0); this.spin = 0; this.age = 0; this.dropT = 0;
-    this.lastShot = -9; this.flashT = 0; this.kick = 0; this.emptyAt = 0; this.target = null; this.beam = null; this.dispKey = '';
-    this.redraw(now());
+    this.spinAxis = new THREE.Vector3(1, 0, 0); this.spin = 0; this.age = 0; this.clattered = false;
+    this.lastShot = -9; this.flashT = 0; this.kick = 0; this.emptyAt = 0; this.target = null; this.dispKey = ''; this.hover = false; this.shot = null;
+    this.setLaser(); this.redraw(now());
   }
+  setLaser() { this.laser.material = this.goldNext ? laserGold : this.freezeLeft > 0 ? laserIce : laserMat; }
   redraw(t) {
-    const empty = this.ammo <= 0, blink = empty && Math.floor(t * 5) % 2 === 0;
-    const key = this.ammo + (blink ? 'b' : '');
+    const empty = this.ammo <= 0, blink = Math.floor(t * 5) % 2 === 0;
+    const mode = this.hover ? 'hover' : empty ? 'empty' : this.goldNext ? 'gold' : this.freezeLeft > 0 ? 'cryo' : 'n';
+    const key = mode + '|' + this.ammo + '|' + ((mode === 'hover' || mode === 'empty') && blink ? 1 : 0);
     if (key === this.dispKey) return; this.dispKey = key;
     const c = this.dctx; c.clearRect(0, 0, 160, 80);
     roundRect(c, 3, 3, 154, 74, 12);
-    c.fillStyle = empty ? (blink ? 'rgba(255,40,60,0.88)' : 'rgba(40,0,6,0.78)') : 'rgba(5,8,12,0.72)'; c.fill();
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    if (empty) {
-      c.font = `900 34px ${FONT}`; c.fillStyle = blink ? '#fff' : '#ff3355'; c.fillText('THROW!', 80, 33);
-      c.font = `700 13px ${FONT}`; c.fillStyle = '#ffd0d6'; c.fillText('FLICK  or  GRIP', 80, 62);
+    c.fillStyle = mode === 'empty' ? (blink ? 'rgba(255,40,60,0.88)' : 'rgba(40,0,6,0.78)')
+      : mode === 'hover' ? (blink ? 'rgba(255,211,74,0.92)' : 'rgba(40,30,0,0.8)') : 'rgba(5,8,12,0.72)';
+    c.fill(); c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (mode === 'empty') {
+      c.font = `900 34px ${FONT}`; c.fillStyle = blink ? '#fff' : '#ff3355'; c.fillText('EMPTY', 80, 32);
+      fitFont(c, 'LET GO = RELOAD', 800, 15, 146); c.fillStyle = '#ffd0d6'; c.fillText('LET GO = RELOAD', 80, 62);
+    } else if (mode === 'hover') {
+      c.font = `900 36px ${FONT}`; c.fillStyle = blink ? '#000' : '#ffd34a'; c.fillText('GRIP!', 80, 34);
+      fitFont(c, 'SQUEEZE TO HOLD', 800, 15, 146); c.fillStyle = blink ? '#000' : '#fff0c0'; c.fillText('SQUEEZE TO HOLD', 80, 63);
     } else {
-      c.font = `900 46px ${FONT}`; c.fillStyle = this.def.css; c.fillText(String(this.ammo), 80, 35);
-      c.font = `700 13px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.78)'; c.fillText(this.def.name, 80, 66);
+      const col = mode === 'gold' ? '#ffd34a' : mode === 'cryo' ? '#8feaff' : this.def.css;
+      c.font = `900 46px ${FONT}`; c.fillStyle = col; c.fillText(String(this.ammo), 80, 35);
+      const label = mode === 'gold' ? 'GOLD BULLET' : mode === 'cryo' ? 'CRYO ROUND' : this.def.name;
+      fitFont(c, label, 900, 14, 146); c.fillStyle = mode === 'n' ? 'rgba(255,255,255,0.78)' : col; c.fillText(label, 80, 66);
     }
     this.dtex.needsUpdate = true;
   }
-  dispose() {
-    if (this.mesh.parent) this.mesh.parent.remove(this.mesh);
-    this.dtex.dispose(); this.dmat.dispose();
-    if (this.beam) { scene.remove(this.beam); this.beam.material.dispose(); this.beam = null; }
-  }
+  dispose() { if (this.mesh.parent) this.mesh.parent.remove(this.mesh); this.dtex.dispose(); this.dmat.dispose(); }
 }
 
 // ---------------------------------------------------------------- hands
 const dotGeo = new THREE.SphereGeometry(0.011, 8, 6);
 const dotMat = new THREE.MeshBasicMaterial({ color: 0xff3050, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, fog: false });
+const ringGeo = new THREE.RingGeometry(0.85, 1.0, 48);
 class Hand {
   constructor(side) {
     this.side = side; this.obj = null; this.src = null;
     this.holder = new THREE.Group();
-    this.gun = null; this.dropping = null; this.dropTimer = -1; this.dropType = null;
-    this.trigger = false; this.grip = false; this.face = false;
-    this.pTrigger = false; this.pGrip = false; this.pFace = false; this.triggerDown = false; this.gripDown = false;
-    this.hist = []; this.vel = new THREE.Vector3(); this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.dir = new THREE.Vector3(0, 0, -1);
+    this.gun = null; this.phase = 'none'; this.timer = 0; this.nextType = null;
+    this.incoming = null; this.inT = 0; this.inStart = new THREE.Vector3(); this.cued = false; this.hoverGun = null;
+    this.trigger = false; this.grip = false; this.face = false; this.stick = false;
+    this.pTrigger = false; this.pGrip = false; this.pFace = false; this.pStick = false;
+    this.triggerDown = false; this.stickDown = false;
+    this.qGrip = false; this.qRelease = false; this.qThrow = false;       // desktop key events
+    this.hist = []; this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.dir = new THREE.Vector3(0, 0, -1);
+    this.aimO = new THREE.Vector3(); this.aimD = new THREE.Vector3(0, 0, -1);
+    this.hoverItem = null; this.prevHover = null; this.hoverPt = new THREE.Vector3();
     this.dot = new THREE.Mesh(dotGeo, dotMat); this.dot.visible = false; this.dot.renderOrder = 40; this.dot.frustumCulled = false; scene.add(this.dot);
+    const mkRing = (hex, op) => {
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      m.visible = false; m.renderOrder = 1025; m.frustumCulled = false; scene.add(m); return m;
+    };
+    this.ringA = mkRing(0xffffff, 0.8);   // approach ring: shrinks onto your hand
+    this.ringB = mkRing(0xffffff, 0.55);  // target ring: squeeze when they meet
   }
 }
 const hands = { left: new Hand('left'), right: new Hand('right') };
 const handList = [hands.left, hands.right];
+const gripHeld = h => isDesktop || h.grip;
+function hideRings(h) { h.ringA.visible = false; h.ringB.visible = false; }
 function haptic(h, intensity, ms) {
   try {
     const gp = h.src && h.src.gamepad; if (!gp) return;
@@ -506,7 +638,6 @@ const MG = {};
     baked(new THREE.CapsuleGeometry(0.052, 0.32, 3, 8), { p: [0, -0.2, 0] }),
     baked(new THREE.BoxGeometry(0.08, 0.04, 0.16), { p: [0, -0.4, 0.04] }),
   ]);
-  // crawler
   MG.cBody = baked(new THREE.CapsuleGeometry(0.16, 0.44, 4, 10), { s: [1.15, 1, 0.9], r: [Math.PI / 2, 0, 0] });
   const ch = new THREE.ConeGeometry(0.022, 0.12, 5);
   MG.cHead = mergeGeos([
@@ -589,7 +720,7 @@ class Monster {
     this.rad = kind === 'brute' ? 0.42 : 0.3;
     this.speed = baseSpeed * this.def.speed * rand(0.9, 1.1);
     this.state = 'emerge'; this.t = 0; this.phase = rand(0, 6); this.lastStep = 0;
-    this.flash = 0; this.stagger = 0; this.windT = 0; this.recT = 0; this.dieT = 0;
+    this.flash = 0; this.stagger = 0; this.windT = 0; this.recT = 0; this.dieT = 0; this.frozen = 0;
     this.knock = new THREE.Vector3(); this.recoil = new THREE.Vector3(); this.dieVel = new THREE.Vector3();
     this.headPos = new THREE.Vector3(); this.capA = new THREE.Vector3(); this.capB = new THREE.Vector3();
     this.dead = false; this.remove = false; this.warned = false;
@@ -604,10 +735,12 @@ class Monster {
     this.capB.setFromMatrixPosition(this.rig.b.matrixWorld);
   }
   update(dt) {
-    if (dt <= 0) return;
+    if (dt <= 0 || this.remove) return;
     this.t += dt;
     const p = this.root.position;
-    if (this.flash > 0) { this.flash -= dt; this.mat.emissive.setRGB(0.95, 0.95, 0.95); } else this.mat.emissive.copy(this.baseEmissive);
+    if (this.flash > 0) { this.flash -= dt; this.mat.emissive.setRGB(0.95, 0.95, 0.95); }
+    else if (this.frozen > 0) this.mat.emissive.setHex(0x1d5f80);
+    else this.mat.emissive.copy(this.baseEmissive);
     if (this.state === 'dying') {
       this.dieT += dt;
       p.addScaledVector(this.dieVel, dt); this.dieVel.y -= 9.8 * dt;
@@ -615,6 +748,13 @@ class Monster {
       this.root.rotation.x = -Math.min(1.35, this.dieT * 5);
       this.mat.opacity = clamp(1 - (this.dieT - 0.25) / 0.3, 0, 1);
       if (this.dieT > 0.55) { burstMonster(this); this.remove = true; }
+      this.updateAnchors();
+      return;
+    }
+    if (this.frozen > 0) {        // frozen solid: no moving, no attacking
+      this.frozen -= dt;
+      if (Math.random() < dt * 5) { const h = this.headPos; sparkFx.emit(h.x + rand(-0.15, 0.15), h.y - rand(0, 0.9), h.z + rand(-0.15, 0.15), 0, rand(0.1, 0.4), 0, 0.6, 0.9, 1, 0.025, 0.6, -0.2, 1); }
+      if (this.frozen <= 0) { this.frozen = 0; this.mat.color.setHex(this.def.color); sfx.thaw(this.headPos); }
       this.updateAnchors();
       return;
     }
@@ -707,9 +847,9 @@ class Monster {
   }
 }
 function footstep(m, dist) {
-  if (stepBudget <= 0 || dist > 5 || m.state === 'emerge') return;
+  if (stepBudget <= 0 || dist > 7 || m.state === 'emerge') return;
   stepBudget--;
-  sfx.step(m.root.position, clamp(1 - dist / 5, 0.15, 1) * (m.kind === 'brute' ? 1.6 : 1));
+  sfx.step(m.root.position, clamp(1 - dist / 7, 0.15, 1) * (m.kind === 'brute' ? 1.6 : 1));
 }
 
 // ---------------------------------------------------------------- hit tests
@@ -758,15 +898,18 @@ function segHitMonster(a, b, extra, exclude) {
 // ---------------------------------------------------------------- bullets (instanced tracers)
 const MAX_BULLETS = 160;
 const bulletMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
-  new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), MAX_BULLETS);
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), MAX_BULLETS);
 bulletMesh.frustumCulled = false; bulletMesh.count = 0; bulletMesh.renderOrder = 22; scene.add(bulletMesh);
+const TRACER = new THREE.Color(0xfff0b0), ICE = new THREE.Color(0x8feaff);
+for (let i = 0; i < MAX_BULLETS; i++) bulletMesh.setColorAt(i, TRACER);
 const bullets = [];
-for (let i = 0; i < MAX_BULLETS; i++) bullets.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), dmg: 0, pierce: 0, life: 0, travel: 0, impulse: 0, hitSet: new Set() });
-function spawnBullet(origin, dir, type) {
+for (let i = 0; i < MAX_BULLETS; i++) bullets.push({ active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), dmg: 0, pierce: 0, life: 0, travel: 0, impulse: 0, freeze: false, shot: null, hitSet: new Set() });
+function spawnBullet(origin, dir, type, shot, freeze) {
   const b = bullets.find(x => !x.active); if (!b) return;
   const d = GUNS[type];
   b.active = true; b.pos.copy(origin); b.vel.copy(dir).multiplyScalar(d.speed);
-  b.dmg = d.dmg; b.pierce = d.pierce || 0; b.life = 0; b.travel = 0; b.impulse = d.impulse; b.hitSet.clear();
+  b.dmg = d.dmg * stat.dmgMult(); b.pierce = d.pierce || 0; b.life = 0; b.travel = 0; b.impulse = d.impulse;
+  b.freeze = !!freeze; b.shot = shot; b.hitSet.clear();
 }
 function updateBullets(dt) {
   let k = 0;
@@ -778,7 +921,7 @@ function updateBullets(dt) {
       if (hit) {
         const m = hit.m, wasHead = hit.head;
         V3.copy(V1).lerp(V2, hit.s);
-        damageMonster(m, b.dmg * (wasHead ? CFG.headMult : 1), V3, b.vel, { head: wasHead, impulse: b.impulse });
+        damageMonster(m, b.dmg * (wasHead ? CFG.headMult : 1), V3, b.vel, { head: wasHead, impulse: b.impulse, shot: b.shot, freeze: b.freeze });
         if (b.pierce > 0) { b.pierce--; b.hitSet.add(m); }
         else { b.active = false; continue; }
       }
@@ -789,15 +932,49 @@ function updateBullets(dt) {
         b.active = false; continue;
       }
       b.travel += V1.distanceTo(V2); b.pos.copy(V2); b.life += dt;
-      if (b.life > 1.2 || b.travel > 40) { b.active = false; continue; }
+      if (b.life > 1.2 || b.travel > 45) { b.active = false; continue; }
     }
     const speed = b.vel.length() || 1, len = Math.min(b.travel, game.slow > 0 ? 0.9 : 0.55);
     if (len < 0.01) continue;
     V4.copy(b.vel).divideScalar(speed); Q1.setFromUnitVectors(ZAX, V4);
     V3.copy(V4).multiplyScalar(-len / 2).add(b.pos);
-    S3.set(0.012, 0.012, len); M4.compose(V3, Q1, S3); bulletMesh.setMatrixAt(k++, M4);
+    S3.set(b.freeze ? 0.018 : 0.012, b.freeze ? 0.018 : 0.012, len); M4.compose(V3, Q1, S3);
+    bulletMesh.setMatrixAt(k, M4); bulletMesh.setColorAt(k, b.freeze ? ICE : TRACER); k++;
   }
   bulletMesh.count = k; bulletMesh.instanceMatrix.needsUpdate = true;
+  if (bulletMesh.instanceColor) bulletMesh.instanceColor.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- gold bullet beams
+const goldBeamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true); goldBeamGeo.translate(0, 0.5, 0);
+const goldBeamMat = () => new THREE.ShaderMaterial({        // thin near the gun, fades in over the first metre
+  uniforms: { uFade: { value: 0 }, uLen: { value: 1 } },
+  vertexShader: `uniform float uLen; varying float vD; void main(){ vD = position.y * uLen; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform float uFade; varying float vD; void main(){ float a = (1.0 - uFade) * smoothstep(0.15, 1.2, vD); gl_FragColor = vec4(1.0, 0.82, 0.3, a); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+});
+const beams = [];
+for (let i = 0; i < 3; i++) {
+  const mesh = new THREE.Mesh(goldBeamGeo, goldBeamMat());
+  mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 23; scene.add(mesh); beams.push({ mesh, t: 0 });
+}
+function goldBeam(a, b) {
+  const bm = beams.find(x => !x.mesh.visible) || beams[0];
+  const len = Math.max(0.01, a.distanceTo(b)); GB.subVectors(b, a).divideScalar(len);
+  bm.mesh.position.copy(a); bm.mesh.quaternion.setFromUnitVectors(UP, GB); bm.mesh.scale.set(0.012, len, 0.012);
+  bm.mesh.visible = true; bm.t = 0; bm.mesh.material.uniforms.uFade.value = 0; bm.mesh.material.uniforms.uLen.value = len;
+  for (let i = 0; i < 46; i++) {
+    const k = 0.04 + Math.random() * 0.96;
+    sparkFx.emit(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, rand(-0.6, 0.6), rand(-0.2, 0.8), rand(-0.6, 0.6), 1, 0.82, 0.3, rand(0.02, 0.045), rand(0.3, 0.8), 1, 2);
+  }
+}
+function updateBeams(dt) {
+  for (const b of beams) {
+    if (!b.mesh.visible) continue;
+    b.t += dt; const k = b.t / 0.7;
+    if (k >= 1) { b.mesh.visible = false; continue; }
+    b.mesh.material.uniforms.uFade.value = k; const w = 0.012 * (1 + k * 1.5); b.mesh.scale.x = w; b.mesh.scale.z = w;
+  }
 }
 
 // ---------------------------------------------------------------- shell casings (instanced)
@@ -814,7 +991,7 @@ function ejectCasing(g, h) {
   const c = casings[casIdx++ % MAX_CAS];
   g.ejectPt.getWorldPosition(c.pos);
   V3.set(1, 0, 0).applyQuaternion(h.quat);
-  c.vel.copy(V3).multiplyScalar(rand(1.0, 1.7)); c.vel.y += rand(1.0, 1.8); c.vel.addScaledVector(h.vel, 0.6);
+  c.vel.copy(V3).multiplyScalar(rand(1.0, 1.7)); c.vel.y += rand(1.0, 1.8);
   c.ang.set(rand(-20, 20), rand(-20, 20), rand(-20, 20)); c.rot.set(rand(0, 6), rand(0, 6), rand(0, 6));
   c.life = 1.6; c.bounced = false; c.shell = g.type === 'shotgun';
 }
@@ -842,8 +1019,9 @@ function updateCasings(dt) {
 }
 
 // ---------------------------------------------------------------- portals
-const portalRingGeo = new THREE.TorusGeometry(0.85, 0.035, 8, 56);
-const portalDiscGeo = new THREE.CircleGeometry(0.82, 48);
+const PORTAL_R = 0.85 * CFG.portalScale, PORTAL_Y = 0.12 + PORTAL_R;
+const portalRingGeo = new THREE.TorusGeometry(PORTAL_R, 0.05, 8, 64);
+const portalDiscGeo = new THREE.CircleGeometry(PORTAL_R * 0.965, 56);
 const portals = [];
 for (let i = 0; i < 4; i++) {
   const group = new THREE.Group(); group.visible = false; scene.add(group);
@@ -874,7 +1052,7 @@ function updatePortals(gdt, dt, t) {
     if (p.soundAt && t >= p.soundAt) {
       p.soundAt = 0; p.shown = true; sfx.portal(p.group.position);
       const c = p.group.position;
-      for (let k = 0; k < 40; k++) { const a = rand(0, Math.PI * 2); sparkFx.emit(c.x, c.y + Math.sin(a) * 0.85, c.z, rand(-1.5, 1.5), rand(-0.5, 2), rand(-1.5, 1.5), 1, 0.15, 0.3, 0.04, rand(0.4, 0.9), 1, 1.5); }
+      for (let k = 0; k < 50; k++) { const a = rand(0, Math.PI * 2); sparkFx.emit(c.x, c.y + Math.sin(a) * PORTAL_R, c.z, rand(-1.8, 1.8), rand(-0.5, 2.2), rand(-1.8, 1.8), 1, 0.15, 0.3, 0.05, rand(0.4, 0.9), 1, 1.5); }
     }
     const tgt = p.target && p.shown ? 1 : 0;
     p.open = damp(p.open, tgt, 3.5, dt);
@@ -929,6 +1107,7 @@ function updateRing(t) {
 }
 
 // ---------------------------------------------------------------- off-screen threat chevrons (head-locked)
+const IND_RANGE = 9;
 const indGroup = new THREE.Group(); indGroup.position.z = -0.7; camera.add(indGroup);
 const chev = new THREE.Shape();
 chev.moveTo(0, 0.03); chev.lineTo(0.034, -0.012); chev.lineTo(0.02, -0.022); chev.lineTo(0, 0.002); chev.lineTo(-0.02, -0.022); chev.lineTo(-0.034, -0.012); chev.closePath();
@@ -945,7 +1124,7 @@ function updateIndicators(t) {
     for (const m of monsters) {
       if (m.dead) continue;
       V1.subVectors(m.root.position, head.pos); V1.y = 0;
-      const d = V1.length(); if (d > 5.5) continue;
+      const d = V1.length(); if (d > IND_RANGE) continue;
       const b = Math.atan2(V1.dot(head.rightFlat), V1.dot(head.fwdFlat));
       if (Math.abs(b) < 0.8) continue;
       threatList.push({ b, d });
@@ -955,17 +1134,18 @@ function updateIndicators(t) {
   for (let i = 0; i < indicators.length; i++) {
     const ind = indicators[i], th = threatList[i];
     if (!th) { ind.visible = false; continue; }
-    const k = 1 - th.d / 5.5;
+    const k = 1 - th.d / IND_RANGE;
     ind.visible = true; ind.position.set(Math.sin(th.b) * 0.26, Math.cos(th.b) * 0.18, 0); ind.rotation.z = -th.b;
     ind.scale.setScalar(0.8 + k * 1.3);
     ind.material.opacity = (0.3 + 0.7 * k) * (th.d < 2.2 ? 0.6 + 0.4 * Math.sin(t * 22) : 1);
   }
 }
 
-// ---------------------------------------------------------------- HUD / announcer / results / popups
-const hud = canvasPlane(0.6, 0.15, 1024, 256, 1010); hud.mesh.visible = false; scene.add(hud.mesh);
+// ---------------------------------------------------------------- HUD / announcer / results / popups / titles
+const hud = canvasPlane(0.6, 0.16875, 1024, 288, 1010); hud.mesh.visible = false; scene.add(hud.mesh);
 const ann = canvasPlane(1.3, 0.39, 1024, 308, 1020); ann.mesh.visible = false; scene.add(ann.mesh);
-const panel = canvasPlane(1.0, 0.7, 1024, 716, 1015); panel.mesh.visible = false; scene.add(panel.mesh);
+const panel = canvasPlane(1.0, 0.88, 1024, 900, 1015); panel.mesh.visible = false; scene.add(panel.mesh);
+const title = canvasPlane(1.3, 0.22, 1024, 174, 1012); title.mesh.visible = false; scene.add(title.mesh);
 let hudKey = '', hudSnap = true, annT = 0, annDur = 0, annSnap = false, panelSnap = false;
 function follow(obj, dist, yOff, rate, dt, snap) {
   V1.copy(head.fwdFlat).multiplyScalar(dist).add(head.pos); V1.y += yOff;
@@ -973,54 +1153,89 @@ function follow(obj, dist, yOff, rate, dt, snap) {
   obj.lookAt(head.pos);
 }
 function drawHUD(t) {
-  const full = game.meter >= 100 && game.slow <= 0, blink = full ? Math.floor(t * 4) % 2 : 0;
-  const key = `${game.hearts}|${game.wave}|${game.score}|${game.combo > 1 ? game.combo : 0}|${Math.floor(game.meter)}|${blink}|${game.slow > 0 ? 1 : 0}`;
+  const maxHP = stat.maxHP(), maxM = stat.maxMeter();
+  const ready = game.meter >= 100 && game.slow <= 0, blink = ready ? Math.floor(t * 4) % 2 : 0;
+  const low = game.state === 'wave' && game.hp <= maxHP * 0.25 ? Math.floor(t * 3) % 2 + 1 : 0;
+  const healN = game.healT > 0 ? Math.round(game.healAcc) : 0;
+  const sig = BOONS.map(b => lv(b.id)).join('');
+  const key = `${Math.ceil(game.hp)}|${maxHP}|${game.wave}|${game.score}|${game.combo > 1 ? game.combo : 0}|${Math.floor(game.meter)}|${maxM}|${blink}|${game.slow > 0 ? 1 : 0}|${game.pending}|${sig}|${healN}|${low}`;
   if (key === hudKey) return; hudKey = key;
-  const c = hud.ctx, W = 1024, H = 256;
+  const c = hud.ctx, W = 1024, H = 288;
   c.clearRect(0, 0, W, H);
-  roundRect(c, 6, 6, W - 12, H - 12, 44); c.fillStyle = 'rgba(8,6,12,0.58)'; c.fill();
+  roundRect(c, 6, 6, W - 12, H - 12, 40); c.fillStyle = 'rgba(8,6,12,0.6)'; c.fill();
   c.lineWidth = 4; c.strokeStyle = 'rgba(255,211,74,0.35)'; c.stroke();
-  for (let i = 0; i < CFG.maxHearts; i++) drawHeart(c, 70 + i * 66, 100, 26, i < game.hearts ? '#ff2d4a' : 'rgba(255,255,255,0.14)');
-  c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = `900 34px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.78)';
-  c.fillText('WAVE ' + Math.max(1, game.wave), 44, 192);
-  c.textAlign = 'center'; c.font = `900 70px ${FONT}`; outlinedText(c, game.score.toLocaleString(), 520, 100, '#ffd34a', '#000', 8);
-  if (game.combo > 1) { c.font = `900 40px ${FONT}`; c.fillStyle = '#ff5a6e'; c.fillText('COMBO x' + game.combo, 520, 192); }
-  const mx = 712, my = 72, mw = 270, mh = 44, f = clamp(game.meter / 100, 0, 1);
-  c.textAlign = 'left'; c.font = `900 28px ${FONT}`; c.fillStyle = game.slow > 0 ? '#7fd4ff' : '#ffd34a'; c.fillText('BULLET TIME', mx, my - 24);
-  roundRect(c, mx, my, mw, mh, 14); c.fillStyle = 'rgba(255,255,255,0.12)'; c.fill();
-  if (f > 0.01) { roundRect(c, mx, my, Math.max(28, mw * f), mh, 14); c.fillStyle = game.slow > 0 ? '#58c8ff' : (full ? (blink ? '#fff3b0' : '#ffd34a') : '#c8941e'); c.fill(); }
-  c.font = `900 34px ${FONT}`;
-  if (full) { c.fillStyle = blink ? '#ffffff' : '#ffd34a'; c.fillText('PRESS A / X', mx, my + mh + 48); }
-  else if (game.slow > 0) { c.fillStyle = '#7fd4ff'; c.fillText('SLOW-MO', mx, my + mh + 48); }
+  c.textBaseline = 'middle';
+  // HP
+  c.textAlign = 'left'; c.font = `900 28px ${FONT}`; c.fillStyle = low === 2 ? '#ffffff' : '#ff4d6a'; c.fillText('HP', 40, 46);
+  if (healN > 0) { c.textAlign = 'right'; c.fillStyle = '#7dff5a'; c.fillText('+' + healN, 380, 46); }
+  roundRect(c, 40, 66, 340, 48, 14); c.fillStyle = 'rgba(255,255,255,0.12)'; c.fill();
+  const hf = clamp(game.hp / maxHP, 0, 1);
+  if (hf > 0) { roundRect(c, 40, 66, Math.max(28, 340 * hf), 48, 14); c.fillStyle = healN > 0 ? '#5fe06a' : low === 2 ? '#ff9aa8' : '#ff2d4a'; c.fill(); }
+  c.textAlign = 'center'; c.font = `900 30px ${FONT}`; outlinedText(c, `${Math.ceil(game.hp)} / ${maxHP}`, 210, 91, '#ffffff', '#000', 5);
+  // score
+  c.font = `900 70px ${FONT}`; outlinedText(c, game.score.toLocaleString(), 512, 92, '#ffd34a', '#000', 8);
+  // bullet-time meter (tick marks the 100 you need to trigger it)
+  const mx = 650, mw = 335, mf = clamp(game.meter / maxM, 0, 1);
+  c.textAlign = 'left'; c.font = `900 28px ${FONT}`; c.fillStyle = game.slow > 0 ? '#7fd4ff' : '#ffd34a'; c.fillText('BULLET TIME', mx, 46);
+  roundRect(c, mx, 66, mw, 48, 14); c.fillStyle = 'rgba(255,255,255,0.12)'; c.fill();
+  if (mf > 0.005) { roundRect(c, mx, 66, Math.max(28, mw * mf), 48, 14); c.fillStyle = game.slow > 0 ? '#58c8ff' : ready ? (blink ? '#fff3b0' : '#ffd34a') : '#c8941e'; c.fill(); }
+  if (maxM > 100) { const tx = mx + mw * 100 / maxM; c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(tx - 2, 60, 4, 60); }
+  // row 2
+  c.textAlign = 'left'; c.font = `900 32px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillText('WAVE ' + Math.max(1, game.wave), 40, 158);
+  if (game.combo > 1) { c.textAlign = 'center'; c.font = `900 38px ${FONT}`; c.fillStyle = '#ff5a6e'; c.fillText('COMBO x' + game.combo, 512, 158); }
+  c.textAlign = 'right'; c.font = `900 32px ${FONT}`;
+  if (ready) { c.fillStyle = blink ? '#ffffff' : '#ffd34a'; c.fillText('PRESS A / X', 985, 158); }
+  else if (game.slow > 0) { c.fillStyle = '#7fd4ff'; c.fillText('SLOW-MO', 985, 158); }
+  // row 3: your boons + the reward you're fighting for
+  c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(40, 194, 945, 3);
+  const tags = boonTags();
+  if (tags.length) drawTags(c, tags, 40, 240, game.pending ? 540 : 945, 28);
+  else { c.textAlign = 'left'; c.font = `800 26px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillText('NO BOONS YET', 40, 240); }
+  if (game.pending) {
+    const pc = CATS[game.pending], txt = `${pc.name} BOON ON CLEAR`;
+    c.textAlign = 'right'; c.font = `900 28px ${FONT}`; c.fillStyle = pc.color; c.fillText(txt, 985, 240);
+    drawIcon(c, game.pending, 985 - c.measureText(txt).width - 30, 240, 38, pc.color);
+  }
   hud.tex.needsUpdate = true;
 }
-function announce(title, sub = '', color = '#ffd34a', dur = 1.8) {
+function announce(text, sub = '', color = '#ffd34a', dur = 1.8) {
   const c = ann.ctx; c.clearRect(0, 0, 1024, 308); c.textAlign = 'center'; c.textBaseline = 'middle';
-  fitFont(c, title, 900, 150, 980); outlinedText(c, title, 512, sub ? 118 : 154, color, '#000', 14);
+  fitFont(c, text, 900, 150, 980); outlinedText(c, text, 512, sub ? 118 : 154, color, '#000', 14);
   if (sub) { fitFont(c, sub, 900, 56, 980); outlinedText(c, sub, 512, 240, '#ffffff', '#000', 9); }
   ann.tex.needsUpdate = true; ann.mesh.visible = true; annT = 0; annDur = dur; annSnap = true;
 }
+function showTitle(text, sub, color, pos) {
+  const c = title.ctx; c.clearRect(0, 0, 1024, 174); c.textAlign = 'center'; c.textBaseline = 'middle';
+  fitFont(c, text, 900, 92, 1000); outlinedText(c, text, 512, 62, color, '#000', 12);
+  fitFont(c, sub, 800, 40, 1000); outlinedText(c, sub, 512, 140, '#ffffff', '#000', 7);
+  title.tex.needsUpdate = true; title.mesh.position.copy(pos); title.mesh.lookAt(head.pos); title.mesh.visible = true;
+}
 function drawResults(ready) {
-  const c = panel.ctx, W = 1024, H = 716; c.clearRect(0, 0, W, H);
-  roundRect(c, 10, 10, W - 20, H - 20, 36); c.fillStyle = 'rgba(8,6,12,0.85)'; c.fill();
+  const c = panel.ctx, W = 1024, H = 900; c.clearRect(0, 0, W, H);
+  roundRect(c, 10, 10, W - 20, H - 20, 36); c.fillStyle = 'rgba(8,6,12,0.86)'; c.fill();
   c.lineWidth = 5; c.strokeStyle = 'rgba(255,45,74,0.8)'; c.stroke();
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = `900 110px ${FONT}`; outlinedText(c, 'GAME OVER', W / 2, 100, '#ff2d4a', '#000', 12);
+  c.font = `900 104px ${FONT}`; outlinedText(c, 'GAME OVER', W / 2, 92, '#ff2d4a', '#000', 12);
   const rows = [['WAVE', String(game.wave)], ['SCORE', game.score.toLocaleString() + (game.newBest ? '   NEW BEST!' : '')],
-    ['KILLS', String(game.kills)], ['HEADSHOTS', String(game.headshots)], ['GUN FU THROWS', String(game.throwKills)], ['BEST COMBO', 'x' + game.bestCombo]];
+    ['KILLS', String(game.kills)], ['HEADSHOTS', String(game.headshots)], ['GUN FU THROWS', String(game.throwKills)],
+    ['GOLD KILLS', String(game.goldKills)], ['PERFECT CATCHES', String(game.perfects)], ['BEST COMBO', 'x' + game.bestCombo]];
   rows.forEach(([label, val], i) => {
-    const y = 210 + i * 62;
-    c.textAlign = 'right'; c.font = `900 38px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillText(label, 500, y);
-    c.textAlign = 'left'; c.font = `900 44px ${FONT}`; c.fillStyle = i === 1 ? '#ffd34a' : '#ffffff'; c.fillText(val, 530, y);
+    const y = 185 + i * 52;
+    c.textAlign = 'right'; c.font = `900 34px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillText(label, 500, y);
+    c.textAlign = 'left'; c.font = `900 40px ${FONT}`; c.fillStyle = i === 1 ? '#ffd34a' : '#ffffff'; c.fillText(val, 530, y);
   });
+  c.textAlign = 'center'; c.font = `900 30px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillText('BOONS', W / 2, 612);
+  const tags = boonTags();
+  if (tags.length) { const s = tags.length > 8 ? 24 : 30; drawTagsCentered(c, tags, W / 2, 656, 900, s, s * 1.45); }
+  else { c.font = `800 28px ${FONT}`; c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillText('NONE', W / 2, 656); }
   if (ready) {
-    c.textAlign = 'center'; c.font = `900 46px ${FONT}`; c.fillStyle = '#ffd34a'; c.fillText('PULL A TRIGGER TO GO AGAIN', W / 2, 615);
-    c.font = `700 28px ${FONT}`; c.fillStyle = '#aaaaaa'; c.fillText('hold both grips to re-centre your front', W / 2, 668);
+    c.textAlign = 'center'; c.font = `900 44px ${FONT}`; c.fillStyle = '#ffd34a'; c.fillText('PULL A TRIGGER TO GO AGAIN', W / 2, 792);
+    c.font = `700 27px ${FONT}`; c.fillStyle = '#aaaaaa'; c.fillText('click a thumbstick to re-centre your front', W / 2, 846);
   }
   panel.tex.needsUpdate = true;
 }
 const popups = [];
-for (let i = 0; i < 10; i++) { const p = canvasPlane(0.44, 0.165, 512, 192, 1005); p.mesh.visible = false; scene.add(p.mesh); popups.push(Object.assign(p, { t: 0, dur: 1, scale: 1 })); }
+for (let i = 0; i < 12; i++) { const p = canvasPlane(0.44, 0.165, 512, 192, 1005); p.mesh.visible = false; scene.add(p.mesh); popups.push(Object.assign(p, { t: 0, dur: 1, scale: 1 })); }
 let popIdx = 0;
 function popup(text, pos, color, scale = 1) {
   const p = popups[popIdx++ % popups.length], c = p.ctx;
@@ -1039,12 +1254,186 @@ function updateUI(dt, t) {
   if (panel.mesh.visible) { follow(panel.mesh, 1.6, 0.0, 2.5, dt, panelSnap); panelSnap = false; }
   for (const p of popups) {
     if (!p.mesh.visible) continue;
-    p.t += dt; p.mesh.position.y += 0.4 * dt; p.mesh.quaternion.copy(head.quat);
+    p.t += dt; p.mesh.position.y += 0.4 * dt * Math.min(1, p.scale * 2); p.mesh.quaternion.copy(head.quat);
     const dist = p.mesh.position.distanceTo(head.pos);
     p.mesh.scale.setScalar(p.scale * (p.t < 0.1 ? 0.6 + 4 * p.t : 1) * clamp(dist / 2.2, 0.8, 2.2));
     p.mat.opacity = 1 - Math.max(0, (p.t - 0.55) / 0.4);
     if (p.t > p.dur) p.mesh.visible = false;
   }
+}
+
+// ---------------------------------------------------------------- doors + boon cards
+const selectables = [];
+const raycaster = new THREE.Raycaster();
+const doorPostGeo = new THREE.BoxGeometry(0.09, 2.15, 0.12);
+const doorTopGeo = new THREE.BoxGeometry(1.1, 0.1, 0.12);
+const doorPanelGeo = new THREE.PlaneGeometry(0.92, 2.05); doorPanelGeo.translate(0.46, 1.025, 0);   // hinge on its left edge
+const DOOR_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const DOOR_FS = `varying vec2 vUv; uniform vec3 uColor; uniform float uTime; uniform float uAlpha; uniform float uHover; uniform float uFlash;
+  void main(){
+    float e = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 2.23);
+    float rim = 1.0 - smoothstep(0.0, 0.06, e);
+    float bands = 0.5 + 0.5 * sin(vUv.y * 34.0 - uTime * 4.0);
+    float glow = 0.16 + 0.34 * bands * (0.35 + 0.65 * vUv.y) + rim * 0.75 + uHover * 0.35;
+    vec3 col = mix(vec3(0.02, 0.01, 0.04), uColor, clamp(glow, 0.0, 1.0)) + vec3(uFlash);
+    float a = uAlpha * clamp(0.55 + 0.25 * bands + rim * 0.4 + uHover * 0.2 + uFlash, 0.0, 1.0);
+    gl_FragColor = vec4(col, a);
+  }`;
+function drawEmblem(c, cat) {
+  const C = CATS[cat]; c.clearRect(0, 0, 512, 512);
+  const g = c.createRadialGradient(256, 210, 10, 256, 210, 250); g.addColorStop(0, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 512, 512);
+  c.beginPath(); c.arc(256, 205, 150, 0, Math.PI * 2); c.fillStyle = 'rgba(8,6,12,0.78)'; c.fill(); c.lineWidth = 10; c.strokeStyle = C.color; c.stroke();
+  drawIcon(c, cat, 256, 205, 170, C.color);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `900 76px ${FONT}`; outlinedText(c, C.name, 256, 418, '#ffffff', '#000', 10);
+  c.font = `800 32px ${FONT}`; c.fillStyle = C.color; c.fillText('BOON', 256, 478);
+}
+function buildDoor(cat) {
+  const C = CATS[cat], group = new THREE.Group();
+  const frameMat = new THREE.MeshBasicMaterial({ color: C.hex, fog: false });
+  const pL = new THREE.Mesh(doorPostGeo, frameMat); pL.position.set(-0.505, 1.075, 0);
+  const pR = new THREE.Mesh(doorPostGeo, frameMat); pR.position.set(0.505, 1.075, 0);
+  const top = new THREE.Mesh(doorTopGeo, frameMat); top.position.set(0, 2.15, 0);
+  const hinge = new THREE.Group(); hinge.position.set(-0.46, 0, 0);
+  const panelMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(C.hex) }, uTime: { value: rand(0, 5) }, uAlpha: { value: 0 }, uHover: { value: 0 }, uFlash: { value: 0 } },
+    vertexShader: DOOR_VS, fragmentShader: DOOR_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const panelMesh = new THREE.Mesh(doorPanelGeo, panelMat); hinge.add(panelMesh);
+  const em = canvasPlane(0.62, 0.62, 512, 512, 25, true); em.mesh.position.set(0, 1.3, 0.05);
+  drawEmblem(em.ctx, cat); em.tex.needsUpdate = true;
+  group.add(pL, pR, top, hinge, em.mesh);
+  return { group, frameMat, panelMat, panel: panelMesh, hinge, em, cat };
+}
+function drawCard(it) {
+  const st = it.picked ? 2 : it.hover ? 1 : 0;
+  if (it.drawn === st) return; it.drawn = st;
+  const c = it.cp.ctx, W = 512, H = 704, b = it.boon, C = CATS[b.cat], L = lv(b.id) + 1, ink = st === 2 ? '#0b0a0f' : null;
+  c.clearRect(0, 0, W, H);
+  roundRect(c, 8, 8, W - 16, H - 16, 36);
+  c.fillStyle = st === 2 ? C.color : st === 1 ? 'rgba(34,26,44,0.96)' : 'rgba(10,8,16,0.92)'; c.fill();
+  c.lineWidth = st ? 14 : 6; c.strokeStyle = st === 2 ? '#ffffff' : C.color; c.stroke();
+  c.beginPath(); c.arc(W / 2, 150, 96, 0, Math.PI * 2); c.fillStyle = ink ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.07)'; c.fill();
+  drawIcon(c, b.cat, W / 2, 150, 118, ink || C.color);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `900 28px ${FONT}`; c.fillStyle = ink || C.color; c.fillText(C.name + ' BOON', W / 2, 276);
+  fitFont(c, b.name, 900, 60, W - 48);
+  if (ink) { c.fillStyle = ink; c.fillText(b.name, W / 2, 336); } else outlinedText(c, b.name, W / 2, 336, '#ffffff', '#000', 6);
+  const badge = L === 1 ? 'NEW' : `LEVEL ${ROMAN[L - 1]} > ${ROMAN[L]}`;
+  c.font = `900 26px ${FONT}`; const bw = c.measureText(badge).width + 36;
+  roundRect(c, W / 2 - bw / 2, 381, bw, 42, 21); c.fillStyle = ink ? 'rgba(0,0,0,0.2)' : (L === 1 ? C.color : 'rgba(255,255,255,0.14)'); c.fill();
+  c.fillStyle = ink || (L === 1 ? '#0b0a0f' : '#ffffff'); c.fillText(badge, W / 2, 403);
+  b.lines(L).forEach((ln, i) => { fitFont(c, ln, 900, i === 1 ? 44 : 32, W - 52); c.fillStyle = ink || (i === 1 ? C.color : '#e8e8e8'); c.fillText(ln, W / 2, 488 + i * 62); });
+  c.font = `800 24px ${FONT}`; c.fillStyle = ink || (st === 1 ? '#ffffff' : 'rgba(255,255,255,0.45)');
+  c.fillText(st === 2 ? 'CHOSEN' : st === 1 ? 'PULL TRIGGER' : 'SHOOT TO CHOOSE', W / 2, 650);
+  it.cp.tex.needsUpdate = true;
+}
+function showBoons(cat) {
+  const pool = shuffle(BOONS.filter(b => b.cat === cat && lv(b.id) < b.max)).slice(0, 3);
+  if (!pool.length) { showDoors(); return; }
+  const o = head.pos.clone(), f = head.fwdFlat.clone(), r = head.rightFlat.clone();
+  const items = pool.map((b, i) => {
+    const cp = canvasPlane(0.4, 0.55, 512, 704, 30, true);
+    cp.mesh.position.copy(o).addScaledVector(f, CFG.cardDist).addScaledVector(r, (i - (pool.length - 1) / 2) * 0.47);
+    cp.mesh.position.y = o.y - 0.06; cp.mesh.lookAt(o); cp.mesh.scale.setScalar(0.001); scene.add(cp.mesh);
+    const it = { kind: 'card', boon: b, cp, home: cp.mesh.position.clone(), delay: 0.1 + i * 0.12, hover: false, picked: false, drawn: -1 };
+    cp.mesh.userData.item = it; selectables.push(cp.mesh); drawCard(it);
+    return it;
+  });
+  const C = CATS[cat];
+  showTitle(`CHOOSE A ${C.name} BOON`, 'SHOOT A CARD', C.color, PV.copy(o).addScaledVector(f, CFG.cardDist + 0.05).setY(o.y + 0.38));
+  game.choice = { kind: 'boon', cat, items, o, t: 0, armAt: 0.8, picked: null, pickT: 0 };
+  setState('boon'); sfx.cardsIn();
+}
+function showDoors() {
+  const cats = shuffle(Object.keys(CATS).filter(k => BOONS.some(b => b.cat === k && lv(b.id) < b.max))).slice(0, 2);
+  if (!cats.length) { startWave(game.wave + 1); return; }
+  const o = head.pos.clone(), f = head.fwdFlat.clone(), r = head.rightFlat.clone();
+  const items = cats.map((cat, i) => {
+    const d = buildDoor(cat);
+    d.group.position.copy(o).addScaledVector(f, CFG.doorDist).addScaledVector(r, cats.length === 1 ? 0 : (i ? 0.8 : -0.8));
+    d.group.position.y = 0; d.group.lookAt(o.x, 0, o.z); d.group.scale.setScalar(0.001); scene.add(d.group);
+    const it = { kind: 'door', cat, door: d, delay: 0.1 + i * 0.25, hover: false, picked: false, risen: false };
+    d.panel.userData.item = it; selectables.push(d.panel);
+    return it;
+  });
+  showTitle('PICK A DOOR', `CLEAR WAVE ${game.wave + 1} TO CLAIM ITS BOON`, '#ffffff', PV.copy(o).addScaledVector(f, CFG.doorDist).setY(2.5));
+  game.choice = { kind: 'door', items, o, t: 0, armAt: 1.0, picked: null, pickT: 0 };
+  setState('doors');
+}
+function applyBoon(b) {
+  const L = lv(b.id) + 1; game.boons[b.id] = L;
+  if (b.id === 'vitality') heal(25);
+  announce(b.name + (L > 1 ? ' ' + ROMAN[L] : ''), b.lines(L)[1], CATS[b.cat].color, 1.3);
+  sfx.boon();
+}
+function pickChoice(it) {
+  const ch = game.choice; if (!ch || ch.picked || ch.t < ch.armAt) return;
+  ch.picked = it; ch.pickT = 0; it.picked = true;
+  selectables.length = 0; for (const h of handList) { h.hoverItem = null; haptic(h, 0.6, 80); }
+  title.mesh.visible = false;
+  if (ch.kind === 'boon') applyBoon(it.boon);
+  else {
+    game.pending = it.cat;
+    const C = CATS[it.cat], col = new THREE.Color(C.hex), p = it.door.group.position;
+    sfx.doorPick(p);
+    for (let i = 0; i < 60; i++) sparkFx.emit(p.x + rand(-0.45, 0.45), rand(0.1, 2.1), p.z + rand(-0.3, 0.3), rand(-1.5, 1.5), rand(0, 2), rand(-1.5, 1.5), col.r, col.g, col.b, 0.035, rand(0.4, 0.9), 1, 1.5);
+    announce(C.name + ' DOOR', `CLEAR WAVE ${game.wave + 1} TO CLAIM IT`, C.color, 1.3);
+  }
+}
+function updateChoice(dt, t) {
+  const ch = game.choice; if (!ch) return;
+  ch.t += dt;
+  const armed = ch.t >= ch.armAt && !ch.picked;
+  for (const it of ch.items) {
+    it.hover = armed && (hands.left.hoverItem === it || hands.right.hoverItem === it);
+    if (it.kind === 'door') {
+      const d = it.door, u = d.panelMat.uniforms, k = clamp((ch.t - it.delay) / 0.6, 0, 1);
+      u.uTime.value += dt; u.uHover.value = damp(u.uHover.value, it.hover ? 1 : 0, 12, dt);
+      if (!ch.picked) {
+        if (k > 0 && !it.risen) {
+          it.risen = true; sfx.doorRise(d.group.position);
+          const col = new THREE.Color(CATS[it.cat].hex);
+          for (let i = 0; i < 30; i++) { V1.set(rand(-0.55, 0.55), 0.02, 0).applyQuaternion(d.group.quaternion).add(d.group.position); sparkFx.emit(V1.x, V1.y, V1.z, rand(-0.5, 0.5), rand(0.5, 2.5), rand(-0.5, 0.5), col.r, col.g, col.b, 0.035, rand(0.4, 0.8), 2, 1.5); }
+        }
+        d.group.scale.setScalar(Math.max(0.001, easeOutBack(k)));
+        u.uAlpha.value = k;
+        d.em.mesh.scale.setScalar(1 + 0.1 * u.uHover.value);
+        d.em.mesh.position.y = 1.3 + Math.sin(t * 2 + it.delay * 10) * 0.025;
+      } else if (it === ch.picked) {
+        const p = ch.pickT;
+        d.hinge.rotation.y = easeOutCubic(Math.min(1, p / 0.5)) * 1.75;     // swings open, away from you
+        u.uFlash.value = Math.max(0, 1 - p * 2.5);
+        d.em.mesh.scale.setScalar(1 + p * 0.8); d.em.mat.opacity = Math.max(0, 1 - p * 1.3);
+      } else d.group.scale.setScalar(Math.max(0.001, 1 - ch.pickT / 0.35));
+    } else {
+      const k = clamp((ch.t - it.delay) / 0.45, 0, 1);
+      if (!ch.picked) it.cp.mesh.scale.setScalar(Math.max(0.001, easeOutBack(k)) * (it.hover ? 1.07 : 1));
+      else if (it === ch.picked) {
+        const p = ch.pickT;
+        it.cp.mesh.position.copy(it.home).lerp(ch.o, Math.min(0.2, p * 0.5));
+        it.cp.mesh.scale.setScalar(Math.max(0.001, 1.07 + p * 0.2 - Math.max(0, p - 0.6) * 3));
+      } else it.cp.mat.opacity = Math.max(0, 1 - ch.pickT / 0.3);
+      drawCard(it);
+    }
+  }
+  if (ch.picked) {
+    ch.pickT += dt;
+    if (ch.pickT > (ch.kind === 'door' ? 1.2 : 1.0)) {
+      const kind = ch.kind; destroyChoice();
+      if (kind === 'boon') showDoors(); else startWave(game.wave + 1);
+    }
+  }
+}
+function destroyChoice() {
+  const ch = game.choice;
+  if (ch) for (const it of ch.items) {
+    if (it.kind === 'card') disposePlane(it.cp);
+    else { const d = it.door; scene.remove(d.group); d.frameMat.dispose(); d.panelMat.dispose(); disposePlane(d.em); }
+  }
+  game.choice = null; selectables.length = 0; title.mesh.visible = false;
+  for (const h of handList) h.hoverItem = null;
 }
 
 // ---------------------------------------------------------------- doves (bullet time)
@@ -1115,7 +1504,7 @@ function tone(dest, t0, dur, freq, o = {}) {
   const osc = actx.createOscillator(); osc.type = o.type || 'sine';
   osc.frequency.setValueAtTime(Math.max(5, freq), t0);
   if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(5, o.to), t0 + dur);
-  const g = actx.createGain(), peak = o.gain ?? 0.5, att = Math.min(o.attack ?? 0.004, dur * 0.5);
+  const g = actx.createGain(), peak = o.gain ?? 0.5, att = o.peakAt != null ? dur * o.peakAt : Math.min(o.attack ?? 0.004, dur * 0.5);
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + att); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   osc.connect(g); g.connect(dest); osc.start(t0); osc.stop(t0 + dur + 0.02);
 }
@@ -1124,7 +1513,7 @@ function noise(dest, t0, dur, o = {}) {
   const f = actx.createBiquadFilter(); f.type = o.filter || 'bandpass';
   f.frequency.setValueAtTime(o.freq || 1000, t0); if (o.to) f.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), t0 + dur);
   f.Q.value = o.q ?? 0.8;
-  const g = actx.createGain(), peak = o.gain ?? 0.5, att = Math.min(o.attack ?? 0.002, dur * 0.5);
+  const g = actx.createGain(), peak = o.gain ?? 0.5, att = o.peakAt != null ? dur * o.peakAt : Math.min(o.attack ?? 0.002, dur * 0.5);
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + att); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   src.connect(f); f.connect(g); g.connect(dest); src.start(t0, Math.random() * 0.8); src.stop(t0 + dur + 0.02);
 }
@@ -1139,8 +1528,11 @@ const sfx = {
   },
   dry(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.5); tone(d, t, 0.02, 1800, { type: 'square', gain: 0.25 }); tone(d, t + 0.025, 0.03, 900, { type: 'square', gain: 0.18 }); },
   whoosh(pos) { if (!actx) return; const t = actx.currentTime, R = A.rate, D = 1 / R; noise(out(pos, 0.8), t, 0.26 * D, { freq: 350 * R, to: 2200 * R, q: 1.6, gain: 0.7, attack: 0.03 }); },
-  drop(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.7); tone(d, t, 0.6, 2637, { gain: 0.12, attack: 0.01 }); tone(d, t + 0.04, 0.5, 3951, { gain: 0.07, attack: 0.01 }); noise(d, t, 0.35, { filter: 'highpass', freq: 6000, gain: 0.12, attack: 0.05 }); },
+  toss(pos) { if (!actx) return; const t = actx.currentTime, T = CFG.tossTime, d = out(pos, 0.9); noise(d, t, T + 0.05, { freq: 300, to: 2800, q: 2.2, gain: 0.55, peakAt: 0.9 }); tone(d, t, T + 0.05, 220, { type: 'triangle', to: 660, gain: 0.05, peakAt: 0.9 }); },
+  cue(pos) { if (!actx) return; tone(out(pos, 0.5), actx.currentTime, 0.04, 2100, { type: 'square', gain: 0.07 }); },
   catch(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.9); noise(d, t, 0.035, { filter: 'highpass', freq: 2500, gain: 0.7 }); noise(d, t + 0.05, 0.05, { freq: 1600, q: 2, gain: 0.6 }); tone(d, t + 0.05, 0.05, 420, { type: 'square', to: 220, gain: 0.12 }); },
+  perfect(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.8); [1568, 2093, 3136].forEach((f, i) => tone(d, t + i * 0.045, 0.3, f, { gain: 0.14 })); },
+  fumble(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.8); tone(d, t, 0.12, 300, { type: 'square', to: 110, gain: 0.12 }); noise(d, t, 0.08, { freq: 1200, q: 1.5, gain: 0.5 }); for (let k = 0; k < 3; k++) noise(d, t + 0.35 + k * 0.07, 0.04, { filter: 'highpass', freq: 2500 + Math.random() * 2000, gain: 0.3 }); },
   clatter(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.6); for (let k = 0; k < 3; k++) { const tt = t + k * 0.07 + Math.random() * 0.02; noise(d, tt, 0.04, { filter: 'highpass', freq: 2500 + Math.random() * 2000, gain: 0.35 }); tone(d, tt, 0.05, 1800 + Math.random() * 1500, { gain: 0.05 }); } },
   tink(pos) { if (!actx || tinkBudget <= 0) return; tinkBudget--; tone(out(pos, 0.5), actx.currentTime, 0.07, 3400 + Math.random() * 1400, { gain: 0.08 }); },
   roar(pos, pitch = 1, big = false) {
@@ -1164,12 +1556,22 @@ const sfx = {
   ready() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.6); [880, 1318.5, 1760].forEach((f, i) => tone(d, t + i * 0.08, 0.3, f, { gain: 0.22 })); },
   denied() { if (!actx) return; tone(out(null, 0.4), actx.currentTime, 0.1, 200, { type: 'square', gain: 0.12 }); },
   tick() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.6); tone(d, t, 0.08, 1200, { type: 'square', gain: 0.15 }); tone(d, t, 0.2, 90, { to: 50, gain: 0.6 }); },
+  tickSoft() { if (!actx) return; tone(out(null, 0.35), actx.currentTime, 0.03, 2600, { gain: 0.06 }); },
   waveStart() { if (!actx) return; const t = actx.currentTime, d = out(null, 1); for (const off of [0, 0.22]) { tone(d, t + off, 0.6, 95, { to: 42, gain: 1 }); noise(d, t + off, 0.18, { filter: 'lowpass', freq: 700, gain: 0.5 }); } },
-  portal(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1.2); tone(lpNode(d, 500), t, 1.3, 45, { type: 'sawtooth', to: 95, gain: 0.5, attack: 0.3 }); noise(d, t, 1.2, { freq: 250, to: 1400, q: 1.5, gain: 0.5, attack: 0.4 }); tone(d, t + 1.0, 0.5, 70, { to: 35, gain: 0.9 }); },
+  portal(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1.6); tone(lpNode(d, 500), t, 1.3, 45, { type: 'sawtooth', to: 95, gain: 0.5, attack: 0.3 }); noise(d, t, 1.2, { freq: 250, to: 1400, q: 1.5, gain: 0.5, attack: 0.4 }); tone(d, t + 1.0, 0.5, 70, { to: 35, gain: 0.9 }); },
   gong() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.7); [[196, 2.0, 0.35], [467, 1.4, 0.2], [893, 1.0, 0.12], [1354, 0.6, 0.08]].forEach(([f, du, g]) => tone(d, t, du, f, { gain: g, attack: 0.003 })); noise(d, t, 0.08, { filter: 'highpass', freq: 3000, gain: 0.3 }); },
   hiss(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1.3); noise(d, t, 0.4, { filter: 'highpass', freq: 3500, to: 7000, gain: 0.5, attack: 0.03 }); tone(d, t, 0.35, 320, { type: 'sawtooth', to: 160, gain: 0.1 }); },
   clear() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.6); [523.3, 659.3, 784, 1046.5].forEach((f, i) => tone(d, t + i * 0.09, 0.45, f, { type: 'triangle', gain: 0.25 })); },
   gameover() { if (!actx) return; const t = actx.currentTime, d = out(null, 1); tone(lpNode(d, 900), t, 1.8, 220, { type: 'sawtooth', to: 50, gain: 0.35 }); tone(d, t, 1.8, 110, { to: 30, gain: 0.7 }); },
+  freeze(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1); noise(d, t, 0.4, { filter: 'highpass', freq: 3500, gain: 0.5 }); tone(d, t, 0.45, 2600, { to: 800, gain: 0.12 }); tone(d, t + 0.03, 0.35, 3900, { to: 1600, gain: 0.07 }); },
+  thaw(pos) { if (!actx) return; noise(out(pos, 0.5), actx.currentTime, 0.25, { filter: 'highpass', freq: 2500, to: 1200, gain: 0.25 }); },
+  shatter(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1.1); noise(d, t, 0.3, { filter: 'highpass', freq: 2800, gain: 0.8 }); for (let k = 0; k < 6; k++) tone(d, t + k * 0.018, 0.3, 2200 + Math.random() * 3500, { gain: 0.07 }); tone(d, t, 0.2, 180, { to: 70, gain: 0.35 }); },
+  gold(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1); noise(d, t, 0.7, { filter: 'lowpass', freq: 2600, to: 120, gain: 1 }); tone(d, t, 0.7, 80, { to: 26, gain: 1 }); const b = out(null, 0.7); [1318.5, 1975.5, 2637].forEach((f, i) => tone(b, t + i * 0.06, 0.7, f, { gain: 0.17 })); },
+  doorRise(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1); tone(lpNode(d, 380), t, 0.9, 38, { type: 'sawtooth', to: 85, gain: 0.55, attack: 0.12 }); noise(d, t, 0.8, { filter: 'lowpass', freq: 250, to: 1100, gain: 0.35, attack: 0.25 }); tone(d, t + 0.55, 0.6, 784, { type: 'triangle', gain: 0.08 }); },
+  doorPick(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 1); noise(d, t, 0.6, { freq: 300, to: 3200, q: 1.2, gain: 0.5, attack: 0.05 }); const b = out(null, 0.5); [392, 523.3, 659.3, 784].forEach((f, i) => tone(b, t + i * 0.07, 0.55, f, { type: 'triangle', gain: 0.22 })); },
+  cardsIn() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.5); for (let i = 0; i < 3; i++) noise(d, t + 0.1 + i * 0.12, 0.12, { freq: 1500, to: 3500, q: 1.5, gain: 0.25 }); },
+  boon() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.7); [659.3, 830.6, 987.8, 1318.5].forEach((f, i) => tone(d, t + i * 0.07, 0.55, f, { type: 'triangle', gain: 0.22 })); tone(d, t + 0.28, 0.9, 2637, { gain: 0.05, attack: 0.1 }); },
+  heal() { if (!actx) return; const t = actx.currentTime; if (t - lastHealSfx < 0.25) return; lastHealSfx = t; const d = out(null, 0.45); tone(d, t, 0.18, 660, { to: 990, gain: 0.12 }); tone(d, t + 0.08, 0.2, 990, { to: 1320, gain: 0.08 }); },
 };
 function updateListener() {
   const L = actx.listener, p = head.pos, f = head.fwd, u = head.up;
@@ -1220,25 +1622,48 @@ function musicUpdate() {
 // ---------------------------------------------------------------- combat
 function damageMonster(m, dmg, point, dir, o) {
   if (m.dead) return;
+  DP.copy(point); DD.set(dir.x, 0, dir.z); if (DD.lengthSq() > 1e-6) DD.normalize();
+  const dealt = Math.min(dmg, m.hp);
   m.hp -= dmg; m.flash = 0.07;
-  V4.set(dir.x, 0, dir.z); if (V4.lengthSq() > 1e-6) V4.normalize();
+  rewardHit(o, dealt);
+  const icy = m.frozen > 0 || o.freeze;
   const n = o.head ? 14 : 8;
-  for (let i = 0; i < n; i++) inkFx.emit(point.x, point.y, point.z, V4.x * rand(0.5, 2.5) + rand(-1, 1), rand(0, 1.8), V4.z * rand(0.5, 2.5) + rand(-1, 1), 0.1, 0.02, 0.05, rand(0.03, 0.06), rand(0.4, 0.8), 9.8, 1.2);
+  for (let i = 0; i < n; i++) {
+    if (icy) sparkFx.emit(DP.x, DP.y, DP.z, DD.x * rand(0.5, 2) + rand(-1, 1), rand(0, 1.8), DD.z * rand(0.5, 2) + rand(-1, 1), 0.6, 0.9, 1, rand(0.02, 0.04), rand(0.3, 0.6), 6, 1.5);
+    else inkFx.emit(DP.x, DP.y, DP.z, DD.x * rand(0.5, 2.5) + rand(-1, 1), rand(0, 1.8), DD.z * rand(0.5, 2.5) + rand(-1, 1), 0.1, 0.02, 0.05, rand(0.03, 0.06), rand(0.4, 0.8), 9.8, 1.2);
+  }
   const ec = EYE_COL[m.def.eye];
-  for (let i = 0; i < (o.head ? 10 : 4); i++) sparkFx.emit(point.x, point.y, point.z, rand(-2, 2), rand(-0.5, 2.5), rand(-2, 2), ec[0], ec[1], ec[2], rand(0.015, 0.03), rand(0.15, 0.35), 4, 2);
-  if (m.hp <= 0) { killMonster(m, V4, o); return; }
-  if (o.thrown) { sfx.bonk(point); popup('BONK!', V3.copy(m.headPos).setY(m.headPos.y + 0.25), '#ff8a2a', 0.9); }
-  else sfx.hit(point, o.head);
-  m.knock.addScaledVector(V4, (o.impulse || 0.5) * (m.kind === 'brute' ? 0.3 : 1) * 1.6);
-  m.stagger = Math.max(m.stagger, m.kind === 'brute' ? 0.06 : 0.14);
+  if (!icy) for (let i = 0; i < (o.head ? 10 : 4); i++) sparkFx.emit(DP.x, DP.y, DP.z, rand(-2, 2), rand(-0.5, 2.5), rand(-2, 2), ec[0], ec[1], ec[2], rand(0.015, 0.03), rand(0.15, 0.35), 4, 2);
+  if (m.hp <= 0) { killMonster(m, DD, o); return; }
+  if (o.freeze) freezeMonster(m);
+  if (o.thrown) { sfx.bonk(DP); popup('BONK!', PV.copy(m.headPos).setY(m.headPos.y + 0.25), '#ff8a2a', 0.9); }
+  else sfx.hit(DP, o.head);
+  if (m.frozen <= 0) {
+    m.knock.addScaledVector(DD, (o.impulse || 0.5) * (m.kind === 'brute' ? 0.3 : 1) * 1.6);
+    m.stagger = Math.max(m.stagger, m.kind === 'brute' ? 0.06 : 0.14);
+  }
+}
+function rewardHit(o, dealt) {     // LEECH / MOMENTUM once per shot that connects, HEADHUNTER / FOCUS once per headshot
+  if (game.state !== 'wave' || !(dealt > 0) || !o.shot) return;
+  const s = o.shot;
+  if (!s.hit) { s.hit = true; heal(stat.leech()); if (game.slow <= 0) addMeter(stat.hitMeter()); }
+  if (o.head && !s.head) {
+    s.head = true;
+    const hh = stat.headHeal(); if (hh > 0 && heal(hh) > 0) sfx.heal();
+    if (game.slow <= 0) addMeter(stat.headMeter());
+  }
+}
+function freezeMonster(m) {
+  if (m.dead) return;
+  const first = m.frozen <= 0;
+  m.frozen = Math.max(m.frozen, stat.cryoTime());
+  m.mat.color.setHex(0x9adfff); m.knock.set(0, 0, 0); m.stagger = 0;
+  if (m.state === 'windup') { m.state = 'run'; m.rig.face.material = m.eyeMat; }
+  if (first) { sfx.freeze(m.headPos); popup('FROZEN', PV.copy(m.headPos).setY(m.headPos.y + 0.3), '#8feaff', 0.8); }
 }
 function killMonster(m, dirFlat, o) {
   m.dead = true; m.state = 'dying'; m.dieT = 0; m.rig.face.material = m.eyeMat;
-  const imp = o.thrown ? 2.2 : (o.impulse || 0.5);
-  m.dieVel.set(dirFlat.x * (1.2 + imp * 1.6), 1.2 + imp * 0.6, dirFlat.z * (1.2 + imp * 1.6));
-  if (m.kind === 'brute') m.dieVel.multiplyScalar(0.5);
-  m.mat.transparent = true; m.mat.needsUpdate = true;
-  const t = game.time;
+  const shatter = m.frozen > 0, t = game.time;
   game.combo = t - game.lastKillT < 2.5 ? game.combo + 1 : 1; game.lastKillT = t; game.bestCombo = Math.max(game.bestCombo, game.combo);
   game.kills++; if (o.head) game.headshots++; if (o.thrown) game.throwKills++;
   const pts = Math.round(m.def.score * (o.head ? 1.5 : 1) * (o.thrown ? 2 : 1) * (1 + Math.min(20, game.combo - 1) * 0.1));
@@ -1246,14 +1671,23 @@ function killMonster(m, dirFlat, o) {
   game.recentKills = game.recentKills.filter(k => t - k < 0.7); game.recentKills.push(t);
   const multi = game.recentKills.length;
   if (game.slow <= 0) addMeter(6 + (o.head ? 5 : 0) + (o.thrown ? 20 : 0) + (multi >= 2 ? 6 : 0));
-  V3.copy(m.headPos); V3.y += 0.25;
-  if (o.thrown) { popup('GUN FU!', V3, '#ffd34a', 1.3); sfx.gong(); }
-  else if (multi === 2) popup('DOUBLE!', V3, '#ff8a2a', 1.15);
-  else if (multi === 3) popup('TRIPLE!', V3, '#ff5a2a', 1.25);
-  else if (multi >= 4) popup('MASSACRE!', V3, '#ff2d4a', 1.35);
-  else if (o.head) popup('HEADSHOT', V3, '#ff3355', 1.0);
-  else popup('+' + pts, V3, '#ffffff', 0.8);
-  sfx.kill(m.headPos, o.head);
+  if (shatter) { m.remove = true; shatterMonster(m); }
+  else {
+    const imp = o.thrown ? 2.2 : (o.impulse || 0.5);
+    m.dieVel.set(dirFlat.x * (1.2 + imp * 1.6), 1.2 + imp * 0.6, dirFlat.z * (1.2 + imp * 1.6));
+    if (m.kind === 'brute') m.dieVel.multiplyScalar(0.5);
+    m.mat.transparent = true; m.mat.needsUpdate = true;
+    sfx.kill(m.headPos, o.head);
+  }
+  if (o.gold) return;      // the gold shot shows one popup for all its kills
+  PV.copy(m.headPos); PV.y += 0.25;
+  if (o.thrown) { popup('GUN FU!', PV, '#ffd34a', 1.3); sfx.gong(); }
+  else if (shatter) popup('SHATTER!', PV, '#8feaff', 1.1);
+  else if (multi === 2) popup('DOUBLE!', PV, '#ff8a2a', 1.15);
+  else if (multi === 3) popup('TRIPLE!', PV, '#ff5a2a', 1.25);
+  else if (multi >= 4) popup('MASSACRE!', PV, '#ff2d4a', 1.35);
+  else if (o.head) popup('HEADSHOT', PV, '#ff3355', 1.0);
+  else popup('+' + pts, PV, '#ffffff', 0.8);
 }
 function burstMonster(m) {
   const c = m.capB, ec = EYE_COL[m.def.eye];
@@ -1261,71 +1695,98 @@ function burstMonster(m) {
   for (let i = 0; i < 12; i++) sparkFx.emit(c.x, c.y, c.z, rand(-2.5, 2.5), rand(0, 3), rand(-2.5, 2.5), ec[0], ec[1], ec[2], rand(0.02, 0.04), rand(0.3, 0.7), 3, 1.5);
   sfx.splat(c);
 }
+function shatterMonster(m) {
+  const c = m.capB, h = m.headPos, lo = Math.min(c.y, m.capA.y);
+  for (let i = 0; i < 40; i++) sparkFx.emit(c.x + rand(-0.2, 0.2), rand(lo, h.y), c.z + rand(-0.2, 0.2), rand(-3, 3), rand(0, 3.5), rand(-3, 3), 0.65, 0.92, 1, rand(0.025, 0.05), rand(0.4, 0.9), 9.8, 1.2);
+  for (let i = 0; i < 26; i++) featherFx.emit(c.x + rand(-0.2, 0.2), rand(lo, h.y), c.z + rand(-0.2, 0.2), rand(-2.5, 2.5), rand(0.5, 3), rand(-2.5, 2.5), 0.85, 0.96, 1, rand(0.03, 0.06), rand(0.6, 1.2), 9.8, 0.8);
+  sfx.shatter(c);
+}
+function heal(a) {
+  if (!(a > 0) || game.hp <= 0) return 0;
+  const before = game.hp; game.hp = Math.min(stat.maxHP(), game.hp + a);
+  const got = game.hp - before;
+  if (got > 0) { game.healAcc += got; game.healT = 1.4; }
+  return got;
+}
 function addMeter(g) {
-  const was = game.meter; game.meter = Math.min(100, game.meter + g);
+  if (!(g > 0)) return;
+  const was = game.meter; game.meter = Math.min(stat.maxMeter(), game.meter + g);
   if (was < 100 && game.meter >= 100) { sfx.ready(); announce('BULLET TIME READY', 'PRESS  A  or  X', '#ffd34a', 1.6); }
 }
-function hurtPlayer() {
+function hurtPlayer(m) {
   if (game.state !== 'wave' || game.invuln > 0) return;
-  game.hearts--; game.invuln = 0.8; game.hurtFx = 1; game.combo = 0;
+  game.hp = Math.max(0, game.hp - m.def.hit); game.invuln = 0.8; game.hurtFx = 1; game.combo = 0;
   sfx.hurt(); for (const h of handList) haptic(h, 1.0, 180);
-  if (game.hearts <= 0) gameOver();
+  if (game.hp <= 0) { gameOver(); return; }
+  if (game.slow <= 0) addMeter(stat.hurtMeter());
 }
 function tryBulletTime() {
-  if (!(game.state === 'wave' || game.state === 'interwave') || game.slow > 0) return;
+  if (game.state !== 'wave' || game.slow > 0) return;
   if (game.meter < 100) { sfx.denied(); return; }
-  sfx.slowOn(); game.slow = CFG.slowDuration; game.nextBeat = 0;
+  sfx.slowOn(); game.slow = CFG.slowDuration * game.meter / 100; game.nextBeat = 0;   // banked meter = longer slow-mo
   if (opts.doves) spawnDoves();
   announce('BULLET TIME', '', '#7fd4ff', 1.1);
   for (const h of handList) haptic(h, 0.8, 120);
   if (actx) lp.frequency.setTargetAtTime(1600, actx.currentTime, 0.08);
 }
-function endBulletTime() {
-  game.slow = 0; game.meter = 0; sfx.slowOff();
+function endBulletTime(keepMeter) {
+  game.slow = 0; if (!keepMeter) game.meter = 0; sfx.slowOff();
   if (actx) lp.frequency.setTargetAtTime(20000, actx.currentTime, 0.2);
 }
 
-// ---------------------------------------------------------------- guns in hand: fire / throw / drop
+// ---------------------------------------------------------------- shooting
+const goldO = new THREE.Vector3(), goldEnd = new THREE.Vector3(), goldP = new THREE.Vector3(), goldDir = new THREE.Vector3(), goldFirst = new THREE.Vector3();
 function fire(h, g, t) {
-  g.lastShot = t; g.ammo--; if (g.ammo === 0) g.emptyAt = t;
-  const d = g.def;
-  g.muzzle.getWorldPosition(V1);
-  for (let i = 0; i < d.pellets; i++) {
+  g.lastShot = t;
+  const combat = game.state === 'wave', live = combat || game.state === 'intro';
+  const gold = combat && g.goldNext, freeze = combat && !gold && g.freezeLeft > 0;
+  if (live) { g.ammo--; if (g.ammo === 0) g.emptyAt = t; }
+  if (combat) { if (g.freezeLeft > 0) g.freezeLeft--; g.goldNext = Math.random() < stat.goldChance(); g.setLaser(); }
+  const d = g.def, shot = { hit: false, head: false };
+  g.muzzle.getWorldPosition(MZ);
+  if (gold) fireGold(MZ, h.dir, shot);
+  else for (let i = 0; i < d.pellets; i++) {
     V2.copy(h.dir);
     if (d.spread > 0) { V2.x += (Math.random() - 0.5) * 2 * d.spread; V2.y += (Math.random() - 0.5) * 2 * d.spread; V2.z += (Math.random() - 0.5) * 2 * d.spread; V2.normalize(); }
-    spawnBullet(V1, V2, g.type);
+    spawnBullet(MZ, V2, g.type, shot, freeze);
   }
-  g.kick = Math.min(0.7, g.kick + d.kick);
-  g.flash.visible = true; g.flashT = 0.045; g.flash.rotation.z = Math.random() * Math.PI;
-  g.flash.scale.setScalar(d.pellets > 1 || g.type === 'cannon' ? 1.6 : 1);
+  g.kick = Math.min(0.7, g.kick + d.kick * (gold ? 1.6 : 1));
+  g.flash.visible = true; g.flashT = gold ? 0.09 : 0.045; g.flash.rotation.z = Math.random() * Math.PI;
+  g.flash.scale.setScalar(gold ? 2.4 : d.pellets > 1 || g.type === 'cannon' ? 1.6 : 1);
   ejectCasing(g, h);
-  sfx.shot(g.type, V1);
-  haptic(h, g.type === 'cannon' || g.type === 'shotgun' ? 1.0 : 0.45, g.type === 'smg' ? 25 : 45);
+  sfx.shot(g.type, MZ);
+  haptic(h, gold || g.type === 'cannon' || g.type === 'shotgun' ? 1.0 : 0.45, gold ? 90 : g.type === 'smg' ? 25 : 45);
   g.redraw(t);
+  if (live && g.ammo === 0 && !game.hintEmpty) { game.hintEmpty = true; announce('EMPTY? LET GO', 'RELEASE THE GRIP TO RELOAD · THROW IT AT THEM', '#ff5a6e', 2.2); }
+}
+function fireGold(origin, dir, shot) {     // hitscan: kills everything along the line
+  goldO.copy(origin); goldDir.copy(dir);
+  goldEnd.copy(dir).multiplyScalar(45).add(origin);
+  if (goldEnd.y < 0) { const k = goldO.y / Math.max(1e-6, goldO.y - goldEnd.y); goldEnd.lerpVectors(goldO, goldEnd, k); goldEnd.y = 0.01; }
+  const ex = new Set(); let n = 0;
+  for (let guard = 0; guard < 40; guard++) {
+    const hit = segHitMonster(goldO, goldEnd, 0.14, ex);
+    if (!hit) break;
+    const m = hit.m, headHit = hit.head; ex.add(m);
+    goldP.copy(goldO).lerp(goldEnd, hit.s);
+    if (n === 0) goldFirst.copy(m.headPos);
+    damageMonster(m, 9999, goldP, goldDir, { head: headHit, gold: true, shot, impulse: 3 });
+    n++;
+  }
+  goldBeam(goldO, goldEnd); sfx.gold(goldO);
+  game.goldKills += n;
+  if (n > 0) { goldFirst.y += 0.35; popup(n > 1 ? `GOLD x${n}!` : 'GOLD!', goldFirst, '#ffd34a', 1.35); }
 }
 function findThrowTarget(pos, vel) {
   let bestM = null, bestDot = Math.cos(0.45);
   V3.set(vel.x, 0, vel.z); if (V3.lengthSq() < 1e-6) return null; V3.normalize();
   for (const m of monsters) {
     if (m.dead) continue;
-    V4.subVectors(m.capB, pos); V4.y = 0; const d = V4.length(); if (d > 12 || d < 0.05) continue;
+    V4.subVectors(m.capB, pos); V4.y = 0; const d = V4.length(); if (d > 20 || d < 0.05) continue;
     V4.divideScalar(d); const dot = V4.dot(V3);
     if (dot > bestDot) { bestDot = dot; bestM = m; }
   }
   return bestM;
-}
-function throwGun(h) {
-  const g = h.gun; h.gun = null;
-  scene.attach(g.mesh); g.state = 'thrown'; g.age = 0; g.laser.visible = false; g.flash.visible = false; h.dot.visible = false;
-  const sp = h.vel.length();
-  if (sp < 2.2) g.vel.copy(h.dir).multiplyScalar(6).addScaledVector(UP, 0.8);          // gentle grip-toss: lob it forward
-  else { g.vel.copy(h.vel).multiplyScalar(1.7); const l = g.vel.length(); if (l > 16) g.vel.setLength(16); else if (l < 5) g.vel.setLength(5); }
-  g.spinAxis.set(1, rand(-0.3, 0.3), rand(-0.3, 0.3)).normalize(); g.spin = rand(14, 20);
-  g.target = findThrowTarget(g.mesh.position, g.vel);
-  g.prev.copy(g.mesh.position);
-  thrownGuns.push(g); if (thrownGuns.length > 12) thrownGuns.shift().dispose();
-  sfx.whoosh(g.mesh.position); haptic(h, 0.35, 30);
-  scheduleDrop(h);
 }
 function updateThrown(dt) {
   if (dt <= 0) return;
@@ -1346,14 +1807,17 @@ function updateThrown(dt) {
       const hit = segHitMonster(g.prev, pos, 0.07, null);
       if (hit) {
         V2.copy(g.prev).lerp(pos, hit.s);
-        damageMonster(hit.m, 3.2, V2, g.vel, { head: hit.head, thrown: true, impulse: 2.0 });
-        g.vel.multiplyScalar(-0.25); g.vel.y = 2; g.state = 'spent'; g.age = 0;
+        damageMonster(hit.m, 3.2 * stat.dmgMult(), V2, g.vel, { head: hit.head, thrown: true, impulse: 2.0, shot: g.shot });
+        g.vel.multiplyScalar(-0.25); g.vel.y = 2; g.state = 'spent'; g.age = 0; g.clattered = false;
       } else if (pos.y < 0.03) {
-        pos.y = 0.03; g.vel.y = Math.abs(g.vel.y) * 0.3; g.vel.x *= 0.5; g.vel.z *= 0.5; g.spin *= 0.5; g.state = 'spent'; g.age = 0; sfx.clatter(pos);
+        pos.y = 0.03; g.vel.y = Math.abs(g.vel.y) * 0.3; g.vel.x *= 0.5; g.vel.z *= 0.5; g.spin *= 0.5; g.state = 'spent'; g.age = 0; g.clattered = true; sfx.clatter(pos);
       } else if (g.age > 3) { g.state = 'spent'; g.age = 0; }
     } else {
       g.vel.y -= 9.8 * dt; pos.addScaledVector(g.vel, dt); g.mesh.rotateOnAxis(g.spinAxis, g.spin * dt); g.spin *= Math.exp(-3 * dt);
-      if (pos.y < 0.03) { pos.y = 0.03; g.vel.y = Math.abs(g.vel.y) * 0.25; g.vel.x *= 0.6; g.vel.z *= 0.6; }
+      if (pos.y < 0.03) {
+        if (!g.clattered && g.vel.y < -1.5) { g.clattered = true; sfx.clatter(pos); }
+        pos.y = 0.03; g.vel.y = Math.abs(g.vel.y) * 0.25; g.vel.x *= 0.6; g.vel.z *= 0.6;
+      }
       if (g.age > 1.6) {
         g.mesh.scale.setScalar(Math.max(0.001, 1 - (g.age - 1.6) / 0.4));
         if (g.age > 2.0) { g.dispose(); thrownGuns.splice(i, 1); }
@@ -1368,79 +1832,191 @@ function pickGunType() {
   for (const k of GUN_TYPES) { r -= GUNS[k].weight; if (r <= 0) return k; }
   return 'pistol';
 }
-function scheduleDrop(h, delay = CFG.dropDelay, type = null) { h.dropTimer = delay; h.dropType = type; }
-function spawnDrop(h) {
-  if (!h.obj) { h.dropTimer = 0.1; return; }
-  const type = h.dropType || pickGunType(); h.dropType = null;
-  const g = new Gun(type); g.state = 'dropping'; g.dropT = 0; g.laser.visible = false;
-  h.holder.getWorldPosition(V1); g.mesh.position.copy(V1); g.mesh.position.y += CFG.dropHeight; scene.add(g.mesh);
-  g.beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: GUNS[type].color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-  g.beam.position.copy(g.mesh.position); g.beam.scale.y = 2.6; g.beam.frustumCulled = false; scene.add(g.beam);
-  h.dropping = g; sfx.drop(g.mesh.position);
+
+// ---------------------------------------------------------------- holding, dropping, throwing, catching
+function peakVelocity(h, out) {   // fastest hand speed over the last 0.1 s (throws peak just before you let go)
+  const H = h.hist, n = H.length; out.set(0, 0, 0); if (n < 3) return out;
+  const tEnd = H[n - 1].t; let best = -1;
+  for (let i = 2; i < n; i++) {
+    const a = H[i - 2], b = H[i], dt = b.t - a.t;
+    if (dt < 0.006 || tEnd - b.t > 0.1) continue;
+    const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt, vz = (b.z - a.z) / dt, m2 = vx * vx + vy * vy + vz * vz;
+    if (m2 > best) { best = m2; out.set(vx, vy, vz); }
+  }
+  return out;
 }
-function updateDrops(dt) {
-  for (const h of handList) {
-    if (h.dropTimer >= 0) { h.dropTimer -= dt; if (h.dropTimer < 0) spawnDrop(h); }
-    const g = h.dropping; if (!g || !h.obj) continue;
-    g.dropT += dt / CFG.dropTime;
-    const k = Math.min(1, g.dropT);
-    h.holder.getWorldPosition(V1); h.holder.getWorldQuaternion(Q1);
-    g.mesh.position.copy(V1); g.mesh.position.y += CFG.dropHeight * (1 - k * k);       // falls straight into the hand
-    Q2.setFromAxisAngle(UP, (1 - k) * (1 - k) * Math.PI * 4); g.mesh.quaternion.copy(Q2).multiply(Q1);
-    if (g.beam) { g.beam.position.copy(g.mesh.position); g.beam.material.opacity = 0.55 * (1 - k * 0.6); }
-    if (k >= 1) {
-      h.dropping = null; g.state = 'held';
-      h.holder.add(g.mesh); g.mesh.position.set(0, 0, 0); g.mesh.quaternion.identity(); g.mesh.scale.setScalar(1);
-      if (g.beam) { scene.remove(g.beam); g.beam.material.dispose(); g.beam = null; }
-      h.gun = g; sfx.catch(V1); haptic(h, 0.6, 50);
-      const col = new THREE.Color(g.def.color);
-      for (let i = 0; i < 12; i++) sparkFx.emit(V1.x, V1.y + 0.03, V1.z, rand(-1, 1), rand(0, 1.5), rand(-1, 1), col.r, col.g, col.b, 0.02, 0.3, 2, 2);
-      if (g.type !== 'pistol') popup(g.def.name, V2.copy(V1).setY(V1.y + 0.18), g.def.css, 0.55);
-    }
+function releaseGun(h, forceThrow) {
+  const g = h.gun; if (!g) return;
+  h.gun = null; g.hover = false;
+  scene.attach(g.mesh);
+  g.laser.visible = false; g.flash.visible = false; h.dot.visible = false;
+  peakVelocity(h, V1);
+  const sp = V1.length();
+  g.prev.copy(g.mesh.position); g.age = 0; g.clattered = false;
+  g.spinAxis.set(1, rand(-0.3, 0.3), rand(-0.3, 0.3)).normalize();
+  if (forceThrow || sp > CFG.throwSpeed) {           // THROW: it flies and can kill
+    if (sp < 2) g.vel.copy(h.aimD).multiplyScalar(11).addScaledVector(UP, 0.8);
+    else { g.vel.copy(V1).multiplyScalar(1.8); const l = g.vel.length(); if (l > 16) g.vel.setLength(16); else if (l < 6) g.vel.setLength(6); }
+    g.state = 'thrown'; g.spin = rand(14, 20); g.target = findThrowTarget(g.mesh.position, g.vel); g.shot = { hit: false, head: false };
+    sfx.whoosh(g.mesh.position); haptic(h, 0.35, 30);
+  } else {                                           // DROP: falls at your feet
+    g.vel.copy(V1).multiplyScalar(0.6); g.state = 'spent'; g.spin = rand(3, 6);
+    haptic(h, 0.15, 20);
+  }
+  thrownGuns.push(g); if (thrownGuns.length > 12) thrownGuns.shift().dispose();
+  if (reloadsOn()) { h.phase = 'wait'; h.timer = CFG.tossDelay; } else h.phase = 'none';
+}
+function startToss(h) {           // the reload: a fresh gun is thrown at your hand
+  if (!h.obj) { h.timer = 0.1; return; }
+  const type = h.nextType || pickGunType(); h.nextType = null;
+  const g = new Gun(type); g.state = 'incoming'; g.laser.visible = false;
+  const side = h.side === 'left' ? -1 : 1;
+  h.inStart.copy(head.pos).addScaledVector(head.fwdFlat, 2.2).addScaledVector(head.rightFlat, side * 0.9);
+  h.inStart.y = head.pos.y + 0.4;
+  g.mesh.position.copy(h.inStart); scene.add(g.mesh);
+  g.spinAxis.set(1, 0, 0);
+  h.incoming = g; h.phase = 'incoming'; h.inT = 0; h.cued = false;
+  const col = new THREE.Color(g.def.color);
+  for (let i = 0; i < 16; i++) sparkFx.emit(h.inStart.x, h.inStart.y, h.inStart.z, rand(-1, 1), rand(-0.5, 1), rand(-1, 1), col.r, col.g, col.b, 0.03, 0.35, 1, 2);
+  h.holder.getWorldPosition(V2); V2.lerp(h.inStart, 0.5);
+  sfx.toss(V2);
+}
+function updateIncoming(h, dt) {
+  const g = h.incoming; h.inT += dt;
+  const T = CFG.tossTime, k = Math.min(1, h.inT / T);
+  h.holder.getWorldPosition(V1); h.holder.getWorldQuaternion(Q1);
+  g.mesh.position.copy(h.inStart).lerp(V1, k); g.mesh.position.y += 0.35 * 4 * k * (1 - k);   // arcs in and homes on your hand
+  Q2.setFromAxisAngle(g.spinAxis, (1 - k) * (1 - k) * Math.PI * 5); g.mesh.quaternion.copy(Q1).multiply(Q2);
+  const inWin = h.inT >= T - CFG.catchEarly && h.inT <= T + CFG.catchLate;
+  if (inWin && !h.cued) { h.cued = true; haptic(h, 0.25, 20); sfx.cue(V1); }
+  h.ringA.visible = h.ringB.visible = true;
+  h.ringA.position.copy(V1); h.ringB.position.copy(V1);
+  h.ringA.quaternion.copy(head.quat); h.ringB.quaternion.copy(head.quat);
+  h.ringA.scale.setScalar(0.05 + 0.14 * (1 - k)); h.ringB.scale.setScalar(0.05);
+  h.ringA.material.color.setHex(inWin ? 0xffffff : g.def.color);
+  h.ringA.material.opacity = inWin ? 1 : 0.35 + 0.5 * k;
+  h.ringB.material.color.setHex(inWin ? 0x7dff5a : 0xffffff);
+  if (h.inT > T + CFG.catchLate) missCatch(h);
+}
+function tryCatch(h) {
+  const e = h.inT - CFG.tossTime;
+  if (e < -CFG.catchEarly) return;        // too early: no penalty, squeeze again in time
+  const g = h.incoming; h.incoming = null; hideRings(h);
+  attachGun(h, g);
+  if (Math.abs(e) <= CFG.perfectWin) {
+    game.perfects++; sfx.perfect(h.pos);
+    popup('PERFECT', PV.copy(h.pos).setY(h.pos.y + 0.13), '#7dff5a', 0.3);
+    if (game.state === 'wave' && game.slow <= 0) addMeter(4);
+  }
+}
+function attachGun(h, g) {
+  g.state = 'held'; g.hover = false;
+  h.holder.add(g.mesh); g.mesh.position.set(0, 0, 0); g.mesh.quaternion.identity(); g.mesh.scale.setScalar(1);
+  h.gun = g; h.phase = 'held'; h.hoverGun = null; hideRings(h);
+  g.setLaser(); g.dispKey = '';
+  h.holder.getWorldPosition(V1);
+  sfx.catch(V1); haptic(h, 0.6, 50);
+  const col = new THREE.Color(g.def.color);
+  for (let i = 0; i < 12; i++) sparkFx.emit(V1.x, V1.y + 0.03, V1.z, rand(-1, 1), rand(0, 1.5), rand(-1, 1), col.r, col.g, col.b, 0.02, 0.3, 2, 2);
+  if (g.type !== 'pistol') popup(g.def.name, V2.copy(V1).setY(V1.y + 0.16), g.def.css, 0.3);
+}
+function missCatch(h) {
+  const g = h.incoming; h.incoming = null; hideRings(h);
+  g.state = 'spent'; g.age = 0; g.clattered = false;
+  g.vel.set(rand(-0.6, 0.6), 0.8, rand(-0.6, 0.6)); g.spin = rand(6, 10);       // bounces off your hand
+  g.spinAxis.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
+  thrownGuns.push(g); if (thrownGuns.length > 12) thrownGuns.shift().dispose();
+  h.holder.getWorldPosition(V1);
+  sfx.fumble(V1); haptic(h, 0.5, 60);
+  popup('MISSED', V2.copy(V1).setY(V1.y + 0.13), '#ff5a6e', 0.3);
+  h.phase = 'penalty'; h.timer = CFG.missPenalty; h.nextType = g.type;           // same gun turns up a second later
+}
+function spawnInHand(h) {
+  if (!h.obj) { h.timer = 0.1; return; }
+  const g = new Gun(h.nextType || pickGunType()); h.nextType = null;
+  h.holder.getWorldPosition(V1);
+  const col = new THREE.Color(g.def.color);
+  for (let i = 0; i < 18; i++) sparkFx.emit(V1.x, V1.y, V1.z, rand(-0.8, 0.8), rand(-0.3, 1), rand(-0.8, 0.8), col.r, col.g, col.b, 0.025, 0.3, 1, 2);
+  if (gripHeld(h)) { attachGun(h, g); return; }
+  g.hover = true; g.state = 'hover'; g.laser.visible = false;      // not squeezing: it floats in your hand until you do
+  h.holder.add(g.mesh); h.hoverGun = g; h.phase = 'hover';
+}
+function updateReload(h, dt, t) {
+  if (h.phase === 'wait' || h.phase === 'penalty') {
+    h.timer -= dt;
+    if (h.timer <= 0) { if (h.phase === 'wait') startToss(h); else spawnInHand(h); }
+  } else if (h.phase === 'incoming') updateIncoming(h, dt);
+  else if (h.phase === 'hover' && h.hoverGun) {
+    const g = h.hoverGun; g.mesh.position.y = Math.sin(t * 9) * 0.012; g.redraw(t);
+    h.ringB.visible = true; h.ringB.position.copy(h.pos); h.ringB.quaternion.copy(head.quat);
+    h.ringB.scale.setScalar(0.055 + 0.008 * Math.sin(t * 9)); h.ringB.material.color.setHex(0xffd34a);
   }
 }
 function updateHand(h, dt, t) {
-  h.triggerDown = false; h.gripDown = false;
+  h.triggerDown = false; h.stickDown = false;
   if (!h.obj) return;
-  if (!isDesktop) {
+  let gripDown = false, gripUp = false, forceThrow = false;
+  if (isDesktop) {
+    gripDown = h.qGrip; gripUp = h.qRelease; forceThrow = h.qThrow;
+    h.qGrip = h.qRelease = h.qThrow = false;
+  } else {
     const gp = h.src && h.src.gamepad;
     if (gp) {
       const b = gp.buttons;
-      h.trigger = !!(b[0] && (b[0].pressed || b[0].value > 0.6));
-      h.grip = !!(b[1] && b[1].pressed);
+      const tv = b[0] ? Math.max(b[0].value || 0, b[0].pressed ? 0.61 : 0) : 0;
+      if (!h.trigger && tv > 0.6) h.trigger = true; else if (h.trigger && tv < 0.35) h.trigger = false;
+      const gv = b[1] ? Math.max(b[1].value || 0, b[1].pressed ? 0.61 : 0) : 0;
+      if (!h.grip && gv > 0.6) h.grip = true; else if (h.grip && gv < 0.3) h.grip = false;     // hysteresis: no accidental drops
       h.face = !!((b[4] && b[4].pressed) || (b[5] && b[5].pressed));
+      h.stick = !!(b[3] && b[3].pressed);
     }
+    gripDown = h.grip && !h.pGrip; gripUp = !h.grip && h.pGrip;
   }
-  h.triggerDown = h.trigger && !h.pTrigger; h.gripDown = h.grip && !h.pGrip;
-  const faceDown = h.face && !h.pFace;
-  h.pTrigger = h.trigger; h.pGrip = h.grip; h.pFace = h.face;
+  h.triggerDown = h.trigger && !h.pTrigger;
+  const faceDown = h.face && !h.pFace; h.stickDown = h.stick && !h.pStick;
+  h.pTrigger = h.trigger; h.pGrip = h.grip; h.pFace = h.face; h.pStick = h.stick;
+
   h.holder.getWorldPosition(h.pos); h.holder.getWorldQuaternion(h.quat); h.dir.copy(NEGZ).applyQuaternion(h.quat);
   h.hist.push({ x: h.pos.x, y: h.pos.y, z: h.pos.z, t });
-  while (h.hist.length > 2 && t - h.hist[0].t > 0.09) h.hist.shift();
-  const o = h.hist[0], dtv = t - o.t;
-  if (dtv > 0.015) h.vel.set((h.pos.x - o.x) / dtv, (h.pos.y - o.y) / dtv, (h.pos.z - o.z) / dtv); else h.vel.set(0, 0, 0);
+  while (h.hist.length > 3 && t - h.hist[0].t > 0.18) h.hist.shift();
+  if (isDesktop) { h.aimO.copy(head.pos); h.aimD.copy(head.fwd); }      // desktop aims menus with the crosshair
+  else { if (h.gun) h.gun.muzzle.getWorldPosition(h.aimO); else h.aimO.copy(h.pos); h.aimD.copy(h.dir); }
+  const ch = choosing();
+  h.hoverItem = null;
+  if (ch && selectables.length) {
+    raycaster.set(h.aimO, h.aimD); raycaster.far = 25;
+    const hits = raycaster.intersectObjects(selectables, false);
+    if (hits.length) { h.hoverItem = hits[0].object.userData.item; h.hoverPt.copy(hits[0].point); }
+  }
+  if (h.hoverItem && h.hoverItem !== h.prevHover && game.choice && game.choice.t >= game.choice.armAt) { haptic(h, 0.12, 12); sfx.tickSoft(); }
+  h.prevHover = h.hoverItem;
+
+  if (h.gun && (gripUp || forceThrow)) releaseGun(h, forceThrow);
+  if (gripDown) { if (h.phase === 'incoming') tryCatch(h); else if (h.phase === 'hover') attachGun(h, h.hoverGun); }
+  if (h.phase !== 'held' && h.phase !== 'none') updateReload(h, dt, t);
+
   const g = h.gun;
   if (g) {
     g.kick = damp(g.kick, 0, 16, dt); g.mesh.rotation.x = g.kick; g.mesh.position.z = g.kick * 0.12;
     if (g.flashT > 0) { g.flashT -= dt; if (g.flashT <= 0) g.flash.visible = false; }
     g.laser.visible = opts.laser;
     g.redraw(t);
-    if (game.state === 'intro' || game.state === 'wave' || game.state === 'interwave') {
-      if (g.ammo > 0 && ((g.def.auto && h.trigger) || h.triggerDown) && t - g.lastShot >= g.def.interval) fire(h, g, t);
+    if (game.state === 'intro' || game.state === 'wave' || game.state === 'cleared' || ch) {
+      if (g.ammo > 0 && ((g.def.auto && h.trigger) || h.triggerDown) && t - g.lastShot >= g.def.interval / stat.rateMult()) fire(h, g, t);
       else if (g.ammo <= 0 && h.triggerDown) { sfx.dry(h.pos); haptic(h, 0.15, 15); }
-      if (g.ammo <= 0) {
-        const flick = !isDesktop && h.vel.length() > CFG.flickSpeed && t - g.emptyAt > 0.12;
-        if (flick || h.gripDown) throwGun(h);
-      }
     }
   }
+  if (ch && h.triggerDown && h.hoverItem) pickChoice(h.hoverItem);
   if (faceDown) tryBulletTime();
 }
 function updateLaserDots() {
+  const ch = choosing();
   for (const h of handList) {
     const g = h.gun;
-    if (!opts.laser || !g || !h.obj || game.state === 'gameover') { h.dot.visible = false; continue; }
-    g.muzzle.getWorldPosition(V1); V2.copy(h.dir).multiplyScalar(14).add(V1);
+    if (!h.obj || game.state === 'gameover' || game.state === 'calibrate') { h.dot.visible = false; continue; }
+    if (ch && h.hoverItem) { h.dot.position.copy(h.hoverPt); h.dot.visible = true; h.dot.scale.setScalar(1 + h.hoverPt.distanceTo(h.aimO) * 0.35); continue; }
+    if (!opts.laser || !g) { h.dot.visible = false; continue; }
+    g.muzzle.getWorldPosition(V1); V2.copy(h.dir).multiplyScalar(26).add(V1);
     const hit = segHitMonster(V1, V2, 0, null);
     if (hit) h.dot.position.copy(V1).lerp(V2, hit.s);
     else if (V2.y < 0) { h.dot.position.copy(V1).lerp(V2, V1.y / Math.max(1e-6, V1.y - V2.y)); h.dot.position.y = 0.005; }
@@ -1449,7 +2025,7 @@ function updateLaserDots() {
   }
 }
 function updateMeterGlow(t) {
-  const f = game.meter / 100;
+  const f = Math.min(1, game.meter / 100);
   if (game.slow > 0) meterMat.color.setRGB(0.4, 0.8, 1.0);
   else if (f >= 1) { const p = 0.6 + 0.4 * Math.sin(t * 10); meterMat.color.setRGB(p, 0.8 * p, 0.25 * p); }
   else meterMat.color.setRGB(0.15 + 0.85 * f, 0.1 + 0.7 * f, 0.03 + 0.2 * f);
@@ -1457,7 +2033,7 @@ function updateMeterGlow(t) {
 function updateOverlay(dt, t) {
   const s = clamp((1 - game.timeScale) / (1 - CFG.slowScale), 0, 1);
   game.hurtFx = Math.max(0, game.hurtFx - dt * 1.8);
-  const low = game.state === 'wave' && game.hearts === 1 ? 0.12 + 0.08 * Math.sin(t * 4) : 0;
+  const low = game.state === 'wave' && game.hp <= stat.maxHP() * 0.25 ? 0.12 + 0.08 * Math.sin(t * 4) : 0;
   overlayMat.uniforms.uSlow.value = s; overlayMat.uniforms.uHurt.value = Math.max(game.hurtFx, low);
   overlay.visible = s > 0.01 || game.hurtFx > 0.01 || low > 0;
 }
@@ -1476,29 +2052,38 @@ function calibrate() {
   game.dirs[0].copy(game.front); game.dirs[1].copy(game.right); game.dirs[2].copy(game.front).negate(); game.dirs[3].copy(game.right).negate();
   for (let i = 0; i < 4; i++) {
     const g = portals[i].group;
-    g.position.copy(game.center).addScaledVector(game.dirs[i], CFG.spawnDist); g.position.y = 1.05;
-    g.lookAt(game.center.x, 1.05, game.center.z);
+    g.position.copy(game.center).addScaledVector(game.dirs[i], CFG.spawnDist); g.position.y = PORTAL_Y;
+    g.lookAt(game.center.x, PORTAL_Y, game.center.z);
   }
   buildFloorRing(); ringGroup.visible = true;
+}
+function resetHands() {
+  for (const h of handList) {
+    if (h.gun) { h.gun.dispose(); h.gun = null; }
+    if (h.incoming) { h.incoming.dispose(); h.incoming = null; }
+    if (h.hoverGun) { h.hoverGun.dispose(); h.hoverGun = null; }
+    h.phase = 'none'; h.timer = 0; h.nextType = null; hideRings(h); h.dot.visible = false;
+  }
 }
 function clearArena() {
   for (const m of monsters) { scene.remove(m.root); m.mat.dispose(); } monsters.length = 0;
   for (const g of thrownGuns) g.dispose(); thrownGuns.length = 0;
   for (const d of doves) scene.remove(d.root); doves.length = 0;
   for (const b of bullets) b.active = false;
+  for (const b of beams) b.mesh.visible = false;
+  destroyChoice();
 }
 function startRun() {
   clearArena();
-  Object.assign(game, { wave: 0, hearts: CFG.maxHearts, score: 0, kills: 0, headshots: 0, throwKills: 0, combo: 0, bestCombo: 0,
-    lastKillT: -99, recentKills: [], meter: 0, slow: 0, invuln: 0, spawnQueue: [], introStep: 0, newBest: false });
+  Object.assign(game, { wave: 0, hp: CFG.baseHP, score: 0, kills: 0, headshots: 0, throwKills: 0, goldKills: 0, perfects: 0, combo: 0, bestCombo: 0,
+    lastKillT: -99, recentKills: [], meter: 0, slow: 0, invuln: 0, spawnQueue: [], introStep: 0, newBest: false,
+    pending: null, boons: {}, healAcc: 0, healT: 0, hintEmpty: false });
   if (actx) lp.frequency.setTargetAtTime(20000, actx.currentTime, 0.05);
   for (let i = 0; i < 4; i++) { portals[i].target = 0; portals[i].soundAt = 0; game.active[i] = false; }
-  for (const h of handList) {
-    if (h.gun) { h.gun.dispose(); h.gun = null; }
-    if (h.dropping) { h.dropping.dispose(); h.dropping = null; }
-  }
-  scheduleDrop(hands.left, 0.35, 'pistol'); scheduleDrop(hands.right, 0.75, 'pistol');
-  setState('intro'); announce('GET READY', 'GUNS INCOMING. HOLD YOUR HANDS OUT', '#ffd34a', 1.4);
+  resetHands();
+  hands.left.phase = 'wait'; hands.left.timer = 0.5; hands.left.nextType = 'pistol';
+  hands.right.phase = 'wait'; hands.right.timer = 1.1; hands.right.nextType = 'pistol';
+  setState('intro'); announce('GET READY', 'CATCH: SQUEEZE GRIP AS THE RING CLOSES', '#ffd34a', 2.6);
   panel.mesh.visible = false; hud.mesh.visible = true; hudKey = ''; hudSnap = true;
   musicStart();
 }
@@ -1523,7 +2108,7 @@ function startWave(n) {
 }
 function spawnMonster(kind, di) {
   const dir = game.dirs[di]; V1.set(-dir.z, 0, dir.x);
-  const pos = new THREE.Vector3().copy(game.center).addScaledVector(dir, CFG.spawnDist).addScaledVector(V1, rand(-0.6, 0.6)); pos.y = 0;
+  const pos = new THREE.Vector3().copy(game.center).addScaledVector(dir, CFG.spawnDist).addScaledVector(V1, rand(-0.9, 0.9)); pos.y = 0;
   const m = new Monster(kind, pos, game.waveCfg ? game.waveCfg.speed : 1.3);
   monsters.push(m); portals[di].pulse = 1;
   sfx.roar(V2.copy(pos).setY(1.2), kind === 'brute' ? 0.65 : kind === 'crawler' ? 1.5 : 1.0);
@@ -1544,16 +2129,25 @@ function updateSpawning(gdt) {
   if (!game.spawnQueue.length && alive === 0) waveClear();
 }
 function waveClear() {
-  setState('interwave');
+  setState('cleared');
+  if (game.slow > 0) endBulletTime(true);          // keep whatever meter was left
   const bonus = 250 * game.wave; game.score += bonus;
-  if (game.hearts < CFG.maxHearts) { game.hearts++; announce('WAVE CLEAR', `HEART +1    BONUS +${bonus}`, '#7dff5a', 2.2); }
-  else announce('WAVE CLEAR', `BONUS +${bonus}`, '#7dff5a', 2.2);
+  let sub = `BONUS +${bonus}`;
+  const wh = stat.waveHeal();                       // no free healing any more: that's what SECOND WIND is for
+  if (wh > 0) { const got = Math.round(heal(stat.maxHP() * wh)); if (got > 0) { sub += `    HEAL +${got}`; sfx.heal(); } }
+  announce(`WAVE ${game.wave} CLEAR`, sub, '#7dff5a', 1.7);
   sfx.clear();
 }
 function gameOver() {
   setState('gameover');
-  if (game.slow > 0) endBulletTime();
-  for (const m of monsters) if (!m.dead) { m.dead = true; m.state = 'dying'; m.dieT = 0; m.dieVel.set(0, 0.5, 0); m.mat.transparent = true; m.mat.needsUpdate = true; }
+  if (game.slow > 0) endBulletTime(false);
+  destroyChoice();
+  for (const m of monsters) if (!m.dead) { m.dead = true; m.state = 'dying'; m.dieT = 0; m.frozen = 0; m.dieVel.set(0, 0.5, 0); m.mat.transparent = true; m.mat.needsUpdate = true; }
+  for (const h of handList) {
+    if (h.incoming) { h.incoming.dispose(); h.incoming = null; }
+    if (h.hoverGun) { h.hoverGun.dispose(); h.hoverGun = null; }
+    h.phase = h.gun ? 'held' : 'none'; h.timer = 0; hideRings(h);
+  }
   game.newBest = game.score > best;
   if (game.newBest) { best = game.score; try { localStorage.setItem('gunfu_best', String(best)); } catch (e) { /* storage blocked */ } }
   game.resultsReady = false; drawResults(false);
@@ -1563,33 +2157,36 @@ function gameOver() {
 function updateGame(dt, gdt, t) {
   game.stateT += dt;
   if (game.invuln > 0) game.invuln -= gdt;
+  if (game.healT > 0) { game.healT -= dt; if (game.healT <= 0) game.healAcc = 0; }
   if (game.slow > 0) {
     game.slow -= dt; game.meter = 100 * Math.max(0, game.slow) / CFG.slowDuration;
     if (t > game.nextBeat) { sfx.heartbeat(); game.nextBeat = t + 0.85; }
-    if (game.slow <= 0) endBulletTime();
-  }
+    if (game.slow <= 0) endBulletTime(false);
+  } else if (game.state === 'wave') addMeter(stat.regen() * dt);       // STOPWATCH
   const trig = hands.left.triggerDown || hands.right.triggerDown;
   switch (game.state) {
     case 'calibrate':
       if (trig && game.stateT > 0.8) { calibrate(); startRun(); }   // ignore the press that launched the session
       break;
     case 'intro': {
-      const marks = [1.6, 2.2, 2.8, 3.4], texts = ['3', '2', '1', 'GUN FU!'];
+      const marks = [2.8, 3.4, 4.0, 4.6], texts = ['3', '2', '1', 'GUN FU!'];
       while (game.introStep < 4 && game.stateT >= marks[game.introStep]) {
         const i = game.introStep++;
         announce(texts[i], '', i === 3 ? '#ff2d4a' : '#ffd34a', i === 3 ? 1.0 : 0.55);
         if (i === 3) sfx.waveStart(); else sfx.tick();
       }
-      if (game.introStep >= 4 && game.stateT > 3.9) startWave(1);
+      if (game.introStep >= 4 && game.stateT > 5.1) startWave(1);
       break;
     }
     case 'wave': updateSpawning(gdt); break;
-    case 'interwave': if (game.stateT > 3.2) startWave(game.wave + 1); break;
+    case 'cleared':
+      if (game.stateT > 1.9) { if (game.pending) { const c = game.pending; game.pending = null; showBoons(c); } else showDoors(); }
+      break;
+    case 'boon': case 'doors': updateChoice(dt, t); break;
     case 'gameover':
       if (game.stateT > 2.2 && !game.resultsReady) { game.resultsReady = true; drawResults(true); }
       if (game.resultsReady && trig) { panel.mesh.visible = false; startRun(); break; }
-      if (hands.left.grip && hands.right.grip) { game.gripHold += dt; if (game.gripHold > 1) { game.gripHold = 0; clearArena(); enterCalibrate(); } }
-      else game.gripHold = 0;
+      if (hands.left.stickDown || hands.right.stickDown) { clearArena(); resetHands(); enterCalibrate(); }
       break;
   }
 }
@@ -1600,10 +2197,12 @@ function updateMonsters(gdt) {
       const a = monsters[i]; if (a.dead) continue;
       for (let j = i + 1; j < monsters.length; j++) {
         const b = monsters[j]; if (b.dead) continue;
+        const fa = a.frozen > 0, fb = b.frozen > 0; if (fa && fb) continue;   // frozen ones are immovable
         const dx = b.root.position.x - a.root.position.x, dz = b.root.position.z - a.root.position.z, min = a.rad + b.rad, d2 = dx * dx + dz * dz;
         if (d2 < min * min && d2 > 1e-6) {
-          const d = Math.sqrt(d2), push = (min - d) * 0.5 * Math.min(1, gdt * 12), nx = dx / d, nz = dz / d;
-          a.root.position.x -= nx * push; a.root.position.z -= nz * push; b.root.position.x += nx * push; b.root.position.z += nz * push;
+          const d = Math.sqrt(d2), push = (min - d) * Math.min(1, gdt * 12), nx = dx / d, nz = dz / d;
+          const wa = fa ? 0 : fb ? 1 : 0.5, wb = fb ? 0 : fa ? 1 : 0.5;
+          a.root.position.x -= nx * push * wa; a.root.position.z -= nz * push * wa; b.root.position.x += nx * push * wb; b.root.position.z += nz * push * wb;
         }
       }
       if (!a.warned && game.state === 'wave') {   // sharp hiss when one sneaks up behind you
@@ -1651,14 +2250,23 @@ document.addEventListener('mousemove', e => {
     desk.yaw -= e.movementX * 0.0023; desk.pitch = clamp(desk.pitch - e.movementY * 0.0023, -1.4, 1.4);
   }
 });
-window.addEventListener('keydown', e => { desk.keys[e.code] = true; if (isDesktop && e.code === 'Space') e.preventDefault(); });
+window.addEventListener('keydown', e => {
+  desk.keys[e.code] = true;
+  if (!isDesktop) return;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyE' || e.code === 'KeyQ') {     // E / Q = right / left grip; with Shift = throw
+    const h = e.code === 'KeyE' ? hands.right : hands.left;
+    if (h.gun) { h.qRelease = true; if (e.shiftKey) h.qThrow = true; }
+    else h.qGrip = true;
+  }
+});
 window.addEventListener('keyup', e => { desk.keys[e.code] = false; });
 function updateDesktopInput(dt) {
   if (desk.keys.ArrowLeft) desk.yaw += 2.5 * dt; if (desk.keys.ArrowRight) desk.yaw -= 2.5 * dt;
   if (desk.keys.ArrowUp) desk.pitch = clamp(desk.pitch + 1.5 * dt, -1.4, 1.4); if (desk.keys.ArrowDown) desk.pitch = clamp(desk.pitch - 1.5 * dt, -1.4, 1.4);
   camera.rotation.set(desk.pitch, desk.yaw, 0);
   hands.right.trigger = desk.mouseL || !!desk.keys.KeyJ; hands.left.trigger = desk.mouseR || !!desk.keys.KeyK;
-  hands.right.grip = !!desk.keys.KeyE; hands.left.grip = !!desk.keys.KeyQ;
   hands.left.face = hands.right.face = !!desk.keys.Space;
 }
 window.addEventListener('resize', () => {
@@ -1676,7 +2284,7 @@ for (let i = 0; i < 2; i++) {
     h.obj = c; h.src = src; h.hist.length = 0; c.add(h.holder);
   });
   c.addEventListener('disconnected', () => {
-    for (const h of handList) if (h.obj === c) { h.obj = null; h.src = null; c.remove(h.holder); h.dot.visible = false; }
+    for (const h of handList) if (h.obj === c) { h.obj = null; h.src = null; c.remove(h.holder); h.dot.visible = false; hideRings(h); }
   });
 }
 const startBtn = $('startXR');
@@ -1715,6 +2323,7 @@ function loop() {
   const t = now(); let dt = Math.min(0.05, t - lastT); lastT = t;
   if (paused) dt = 0;
   stepBudget = 2; tinkBudget = 2;
+  if (renderer.xr.isPresenting) renderer.xr.updateCamera(camera);   // this frame's head pose for game logic
   if (isDesktop) updateDesktopInput(dt);
   updateHead();
   if (game.state !== 'menu') {
@@ -1726,7 +2335,7 @@ function loop() {
     updateMonsters(gdt);
     updateBullets(gdt);
     updateThrown(gdt);
-    updateDrops(dt);
+    updateBeams(dt);
     updateCasings(gdt);
     inkFx.update(gdt); sparkFx.update(gdt); featherFx.update(gdt);
     updateDoves(gdt);
@@ -1744,7 +2353,8 @@ function loop() {
 renderer.setAnimationLoop(loop);
 
 // handy for testing from the console
-window.GUNFU = { game, monsters, hands, spawnMonster, startWave, setMeter: v => { game.meter = v; }, CFG, GUNS, desk, camera, scene, renderer, hud, portals };
+window.GUNFU = { game, monsters, hands, spawnMonster, startWave, setMeter: v => { game.meter = v; }, CFG, GUNS, BOONS, stat, desk, camera, scene, renderer,
+  hud, portals, selectables, thrownGuns, showDoors, showBoons, pickChoice, freezeMonster, releaseGun, damageMonster, heal, addMeter };
 </script>
 </body>
 </html>
