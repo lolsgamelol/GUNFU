@@ -66,7 +66,7 @@
     <li><b>Midnight at the crossroads.</b> Shadow men and hellhounds come down the four roads: in front of you first, then from the sides, then from behind. Every wave is faster. A pistol in each hand; hold the grips to keep hold of them.</li>
     <li><b>Let go to reload.</b> Relax your grip and the gun drops. Make a throwing motion as you let go and it flies: a thrown gun that hits is a <b>GUN FU</b> kill.</li>
     <li><b>Catch your reload.</b> A fresh gun is tossed at your hand. Squeeze the grip as the ring closes around your hand. Miss it and it turns up in your hand a second later.</li>
-    <li><b>Pick a door.</b> After each wave, shoot one of two juke-joint doors: <span class="h">Soul</span>, <span class="m">Mojo</span> or <span class="g">Iron</span>. Clear the next wave to claim it, then shoot 1 of 3 handbills.</li>
+    <li><b>Ride the cage.</b> After each wave a birdcage elevator drops round you. Two of its four sides are gates offering <span class="h">Soul</span>, <span class="m">Mojo</span> or <span class="g">Iron</span>: turn, shoot one, and ride down to the next wave. Clear it to claim the boon, then shoot 1 of 3 handbills.</li>
     <li><b>Slow blues.</b> Kills fill the chalk ring around your feet with mojo. When it glows, <b>shoot the floor inside it</b> and the world slows down until the ring drains, then it cools off for 10 seconds.</li>
   </ul>
   <div class="opts">
@@ -74,9 +74,10 @@
     <label><input type="checkbox" id="optMusic" checked> Music</label>
     <label><input type="checkbox" id="optDoves" checked> Crows in slow blues</label>
     <label><input type="checkbox" id="optFilm" checked> Old film look</label>
+    <label><input type="checkbox" id="optMotion" checked> Elevator motion</label>
   </div>
   <div class="modes">
-    <button id="modeFight">FIGHT<small>waves, doors, boons</small></button>
+    <button id="modeFight">FIGHT<small>waves, the cage, boons</small></button>
     <button id="modeRelax">RELAX<small>learn the catch, no monsters</small></button>
   </div>
   <p id="modeNote"></p>
@@ -121,7 +122,6 @@ const CFG = {
   perfectWin: 0.07,   // within this of arrival = PERFECT catch
   missPenalty: 1.0,   // miss the catch: the gun appears in your hand after this long
   headMult: 2.5,      // headshot damage multiplier
-  doorDist: 2.3,
   cardDist: 1.45,
 };
 
@@ -158,7 +158,7 @@ function waveConfig(n) {
   };
 }
 
-// ---------------------------------------------------------------- roguelike: doors + boons
+// ---------------------------------------------------------------- roguelike: the cage + boons
 const CATS = {
   health: { name: 'SOUL', color: '#d8574c', ink: '#8c2424', hex: 0xc0453c },
   meter:  { name: 'MOJO', color: '#e3aa3e', ink: '#9a6410', hex: 0xd89a2c },
@@ -244,15 +244,15 @@ const head = { pos: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), 
   up: new THREE.Vector3(0, 1, 0), fwdFlat: new THREE.Vector3(0, 0, -1), rightFlat: new THREE.Vector3(1, 0, 0) };
 let isDesktop = false, paused = false, xrMode = null;
 let stepBudget = 2, tinkBudget = 2, lastHealSfx = 0;
-const choosing = () => game.state === 'boon' || game.state === 'doors';
+const choosing = () => game.state === 'boon' || game.state === 'cage';
 const btUsable = () => game.slow <= 0 && game.btCool <= 0 && game.meter >= 100;
 const feet = new THREE.Vector3(); let feetInit = false;      // your feet on the floor (smoothed): the bullet-time ring sits here
 const reloadsOn = () => game.state === 'intro' || game.state === 'wave' || game.state === 'cleared' || game.state === 'relax' || choosing();
 
 // ---------------------------------------------------------------- menu / options
 const $ = id => document.getElementById(id);
-const opts = { laser: true, music: true, doves: true, film: true };
-for (const [k, id] of [['laser', 'optLaser'], ['music', 'optMusic'], ['doves', 'optDoves'], ['film', 'optFilm']]) {
+const opts = { laser: true, music: true, doves: true, film: true, motion: true };
+for (const [k, id] of [['laser', 'optLaser'], ['music', 'optMusic'], ['doves', 'optDoves'], ['film', 'optFilm'], ['motion', 'optMotion']]) {
   const el = $(id); opts[k] = el.checked; el.addEventListener('change', () => { opts[k] = el.checked; });
 }
 let best = 0;
@@ -265,7 +265,7 @@ function setMenuMode(m) {
   $('modeFight').classList.toggle('on', m === 'fight'); $('modeRelax').classList.toggle('on', m === 'relax');
   $('modeNote').textContent = m === 'relax'
     ? 'No monsters. A short walkthrough of the moves: catch your reloads, let go, throw, shoot targets. The toss starts slow and speeds up to fight speed as you get it. Shoot the FIGHT sign when you are ready.'
-    : 'Monsters from every side, faster every wave. Pick a door after each wave and build your boons.';
+    : 'Monsters from every side, faster every wave. Ride the cage down after each wave and build your boons.';
   try { localStorage.setItem('gunfu_mode', m); } catch (e) { /* storage blocked */ }
 }
 $('modeFight').addEventListener('click', () => setMenuMode('fight'));
@@ -1411,6 +1411,10 @@ function updateRing(t) {
     ringSegs[i].material.color.setRGB(0.86 + 0.12 * v, 0.78 - 0.55 * v, 0.62 - 0.5 * v);
     ringSegs[i].material.opacity = (game.active[i] ? 0.16 + v * 0.75 : 0.05) * pulse;
   }
+  const ch = game.choice;
+  if (ch && ch.kind === 'cage' && !ch.picked) for (const it of ch.items) {      // in the cage the ring points at the two gates
+    const m = ringSegs[it.side].material; m.color.setHex(CATS[it.cat].hex); m.opacity = ch.t > it.delay ? 0.5 + 0.3 * Math.sin(t * 5 + it.side * 1.7) : 0.05;
+  }
 }
 
 // ---------------------------------------------------------------- bullet-time gauge: a ring on the floor around your feet
@@ -1667,43 +1671,19 @@ function updateUI(dt, t) {
   }
 }
 
-// ---------------------------------------------------------------- doors + boon cards
+// ---------------------------------------------------------------- the cage: a birdcage elevator between waves
 const selectables = [];
 const raycaster = new THREE.Raycaster();
-const doorPostGeo = new THREE.BoxGeometry(0.09, 2.15, 0.12);
-const doorTopGeo = new THREE.BoxGeometry(1.1, 0.1, 0.12);
-const doorPanelGeo = new THREE.PlaneGeometry(0.92, 2.05); doorPanelGeo.translate(0.46, 1.025, 0);   // hinge on its left edge
-const DOOR_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const DOOR_FS = `varying vec2 vUv; uniform vec3 uColor; uniform float uTime; uniform float uAlpha; uniform float uHover; uniform float uFlash;
-  float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
-  void main(){
-    float px = vUv.x * 5.0, id = floor(px), fx = fract(px);
-    float gap = smoothstep(0.0, 0.045, fx) * smoothstep(1.0, 0.955, fx);              // 0 in the cracks between planks
-    float brace = step(abs(vUv.y - 0.2), 0.04) + step(abs(vUv.y - 0.8), 0.04);
-    gap = max(gap, clamp(brace, 0.0, 1.0));
-    float grain = 0.5 + 0.5 * sin(vUv.y * 70.0 + h1(id) * 30.0 + sin(vUv.y * 7.0 + id * 2.3) * 2.5);
-    vec3 wood = mix(vec3(0.17, 0.11, 0.07), vec3(0.36, 0.24, 0.14), grain * 0.55 + h1(id + 3.0) * 0.45);
-    wood = mix(wood, vec3(0.27, 0.18, 0.10), clamp(brace, 0.0, 1.0) * 0.8);
-    float rim = smoothstep(0.0, 0.025, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y) * 2.2));
-    wood *= 0.55 + 0.45 * rim;
-    wood = mix(wood, uColor * 0.5, 0.14);                                              // faint painted tint
-    float flick = 0.82 + 0.18 * sin(uTime * 9.0 + sin(uTime * 23.0) * 1.7);
-    vec3 glow = vec3(1.0, 0.62, 0.25) * (0.6 + 0.8 * uHover) * flick;                  // lamplight leaking through the cracks
-    vec3 col = mix(glow, wood, gap) + vec3(1.0, 0.72, 0.38) * uFlash;
-    gl_FragColor = vec4(col, uAlpha);
-  }`;
 const bulbGeo = new THREE.SphereGeometry(0.03, 12, 8);
-const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd08a, fog: false });
+const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd08a, fog: false, transparent: true });
 const lampShadeGeo = new THREE.ConeGeometry(0.085, 0.065, 16, 1, true);
-const lampRodGeo = new THREE.BoxGeometry(0.014, 0.16, 0.014), lampArmGeo = new THREE.BoxGeometry(0.014, 0.014, 0.2);
-const lampMetal = new THREE.MeshLambertMaterial({ color: 0x2e2823, side: THREE.DoubleSide });
 const lampGlowMat = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,214,150,0.9)'); g.addColorStop(0.25, 'rgba(255,170,80,0.35)'); g.addColorStop(1, 'rgba(255,150,60,0)');
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 })();
-function drawEmblem(c, cat) {     // a hand-painted sign nailed to the door
+function drawEmblem(c, cat) {     // a painted tin sign wired to the gate
   const C = CATS[cat]; c.clearRect(0, 0, 512, 512);
   paperRect(c, 26, 26, 460, 460, cat.length * 17 + 5, 0.6);
   rules(c, 26, 26, 460, 460, C.ink, 16, 6);
@@ -1714,31 +1694,148 @@ function drawEmblem(c, cat) {     // a hand-painted sign nailed to the door
   drawIcon(c, cat, 256, 196, 170, C.ink);
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = fd(96); pressText(c, C.name, 256, 384, C.ink, 'rgba(27,20,16,0.55)', 4);
-  c.font = ft(30); c.fillStyle = PAL.ink; c.fillText('A BOON BEHIND THIS DOOR', 256, 446);
+  fitFont(c, 'A BOON ON THE NEXT FLOOR', 700, 30, 380); c.fillStyle = PAL.ink; c.fillText('A BOON ON THE NEXT FLOOR', 256, 446);
 }
-function buildDoor(cat) {          // a juke-joint door: rough planks, lamplight through the cracks
-  const C = CATS[cat], group = new THREE.Group();
-  const frameMat = new THREE.MeshLambertMaterial({ color: 0x3b2a1c });
-  const pL = new THREE.Mesh(doorPostGeo, frameMat); pL.position.set(-0.505, 1.075, 0);
-  const pR = new THREE.Mesh(doorPostGeo, frameMat); pR.position.set(0.505, 1.075, 0);
-  const top = new THREE.Mesh(doorTopGeo, frameMat); top.position.set(0, 2.15, 0);
-  const bulb = new THREE.Group();
-  { const rod = new THREE.Mesh(lampRodGeo, lampMetal); rod.position.set(0, 2.28, 0);
-    const arm = new THREE.Mesh(lampArmGeo, lampMetal); arm.position.set(0, 2.355, 0.1);
-    const shade = new THREE.Mesh(lampShadeGeo, lampMetal); shade.position.set(0, 2.33, 0.2);
-    const b = new THREE.Mesh(bulbGeo, bulbMat); b.position.set(0, 2.29, 0.2);
-    const glow = new THREE.Sprite(lampGlowMat); glow.position.set(0, 2.27, 0.2); glow.scale.setScalar(0.55);
-    bulb.add(rod, arm, shade, b, glow); }
-  const hinge = new THREE.Group(); hinge.position.set(-0.46, 0, 0);
-  const panelMat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(C.hex) }, uTime: { value: rand(0, 5) }, uAlpha: { value: 0 }, uHover: { value: 0 }, uFlash: { value: 0 } },
-    vertexShader: DOOR_VS, fragmentShader: DOOR_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const panelMesh = new THREE.Mesh(doorPanelGeo, panelMat); hinge.add(panelMesh);
-  const em = canvasPlane(0.6, 0.6, 512, 512, 25, true); em.mesh.position.set(0, 1.3, 0.05);
-  drawEmblem(em.ctx, cat); em.tex.needsUpdate = true;
-  group.add(pL, pR, top, bulb, hinge, em.mesh);
-  return { group, frameMat, panelMat, panel: panelMesh, hinge, em, cat };
+const CAGE = { half: 0.85, top: 2.3, apex: 2.95, lampY: 2.44, drop: 3.4, ride: 2.6, dist: 3.2, wall: 1.3, shaftH: 16 };
+const CAGE_T = { gate: 0.45, fadeIn: 0.3, hold: 0.25, fadeOut: 0.45, lift: 0.5 };
+const CAGE_RIDE_AT = CAGE_T.gate + CAGE_T.fadeIn, CAGE_ARRIVE_AT = CAGE_RIDE_AT + CAGE.ride;
+const CAGE_LIFT_AT = CAGE_ARRIVE_AT + CAGE_T.hold + CAGE_T.fadeOut, CAGE_END = CAGE_LIFT_AT + CAGE_T.lift;
+const ENV = (() => { try { return new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; } catch (e) { return null; } })();
+function cageTex(w, h, srgb, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const cageIron = new THREE.MeshStandardMaterial({ color: 0x2e2722, metalness: 0.6, roughness: 0.5, envMap: ENV, envMapIntensity: 0.5, transparent: true });
+const cageBrass = new THREE.MeshStandardMaterial({ color: 0xb48c3c, metalness: 0.85, roughness: 0.35, envMap: ENV, envMapIntensity: 0.7, transparent: true });
+const gateTex = cageTex(320, 400, true, (x, W, H) => {        // a concertina gate: pickets joined by lazy-tong links
+  const n = 12, s = W / n, rows = 4, top = 18, rh = (H - 2 * top) / rows;
+  const ln = (a, b, c, d) => { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); };
+  x.lineCap = 'round';
+  for (const [w, col] of [[8, '#2a221c'], [3.5, '#b38a3e']]) {
+    x.lineWidth = w; x.strokeStyle = col;
+    for (let i = 0; i < n - 1; i++) { const a = i * s + s / 2, b = a + s; for (let r = 0; r < rows; r++) { const y0 = top + r * rh, y1 = y0 + rh; ln(a, y0, b, y1); ln(a, y1, b, y0); } }
+  }
+  for (let i = 0; i < n; i++) { const px = i * s + s / 2; x.fillStyle = '#2a221c'; x.fillRect(px - 5, 0, 10, H); x.fillStyle = '#c9a050'; x.fillRect(px - 1.5, 0, 3, H); }
+  x.fillStyle = '#2a221c'; x.fillRect(0, 0, W, top); x.fillRect(0, H - top, W, top);
+  x.fillStyle = '#c9a050'; x.fillRect(0, 6, W, 4); x.fillRect(0, H - 10, W, 4);
+  x.fillStyle = '#e0bd6c';
+  for (let i = 0; i < n - 1; i++) for (let r = 0; r < rows; r++) { x.beginPath(); x.arc(i * s + s, top + (r + 0.5) * rh, 3.2, 0, Math.PI * 2); x.fill(); }
+});
+const friezeTex = cageTex(512, 76, true, (x, W, H) => {        // a running scroll under the dome
+  const m = H / 2, P = 64; x.lineCap = 'round';
+  for (const [w, col] of [[8, '#2a221c'], [3.5, '#c9a050']]) {
+    x.lineWidth = w; x.strokeStyle = col;
+    x.beginPath(); x.moveTo(0, 5); x.lineTo(W, 5); x.moveTo(0, H - 5); x.lineTo(W, H - 5); x.stroke();
+    x.beginPath(); for (let px = 0; px <= W; px += 2) { const yy = m + 13 * Math.sin(px / P * Math.PI * 2); if (px) x.lineTo(px, yy); else x.moveTo(px, yy); } x.stroke();
+    for (let cx = P / 4; cx < W; cx += P / 2) {                     // a curl tucked under every crest and trough
+      const low = Math.sin(cx / P * Math.PI * 2) > 0, cy = low ? m + 3 : m - 3;
+      x.beginPath(); x.arc(cx + (low ? 9 : -9), cy, 8, low ? Math.PI * 0.95 : -Math.PI * 0.05, low ? Math.PI * 2.55 : Math.PI * 1.55); x.stroke();
+    }
+  }
+});
+const cageFloorTex = cageTex(256, 256, true, (x, W, H) => {   // oak boards inside a brass border
+  const R = rng(7); x.fillStyle = '#1e140e'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 8; i++) {
+    const y = 14 + i * 28.5, b = 0.75 + R() * 0.35;
+    x.fillStyle = `rgb(${92 * b | 0},${62 * b | 0},${38 * b | 0})`; x.fillRect(14, y, W - 28, 26);
+    x.strokeStyle = 'rgba(20,12,8,0.35)'; x.lineWidth = 1;
+    for (let k = 0; k < 5; k++) { const yy = y + 3 + R() * 20; x.beginPath(); x.moveTo(14, yy); x.bezierCurveTo(90, yy + R() * 4 - 2, 170, yy + R() * 4 - 2, W - 14, yy + R() * 2 - 1); x.stroke(); }
+    x.fillStyle = 'rgba(10,6,4,0.7)'; x.fillRect(30 + R() * 180, y, 2, 26);
+  }
+  x.strokeStyle = '#b48c3c'; x.lineWidth = 7; x.strokeRect(7, 7, W - 14, H - 14);
+});
+const shaftTex = cageTex(256, 512, false, (x, W, H) => {      // old brick, one floor per tile, a riveted girder at each landing
+  const R = rng(91), bw = 40, bh = 14, cols = [[74, 44, 30], [86, 50, 32], [64, 38, 27], [96, 58, 38], [58, 36, 26]];
+  x.fillStyle = '#1a120d'; x.fillRect(0, 0, W, H);
+  for (let row = 0, y = 46; y < H; row++, y += bh + 3) for (let bx = row % 2 ? -bw / 2 : 0; bx < W; bx += bw + 3) {
+    const c = cols[(R() * cols.length) | 0], d = 0.75 + R() * 0.35;
+    x.fillStyle = `rgb(${c[0] * d | 0},${c[1] * d | 0},${c[2] * d | 0})`; x.fillRect(bx, y, bw, bh);
+  }
+  for (let i = 0; i < 16; i++) { x.fillStyle = `rgba(8,6,4,${0.12 + R() * 0.2})`; x.fillRect(R() * W, 46, 3 + R() * 9, H); }   // damp streaks
+  x.fillStyle = '#14110e'; x.fillRect(0, 0, W, 44);
+  x.fillStyle = '#2f2a25'; x.fillRect(0, 5, W, 4); x.fillRect(0, 35, W, 4);
+  x.fillStyle = '#4c443b'; for (let rx = 10; rx < W; rx += 21) { x.beginPath(); x.arc(rx, 22, 3, 0, Math.PI * 2); x.fill(); }
+});
+shaftTex.wrapS = shaftTex.wrapT = THREE.RepeatWrapping;
+const shaftMat = new THREE.ShaderMaterial({    // the shaft walls, lit only by the cage lamp; the texture scrolls up as you go down
+  uniforms: { uMap: { value: shaftTex }, uOff: { value: 0 }, uA: { value: 0 }, uLampY: { value: CAGE.lampY }, uTime: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; varying float vY; void main(){ vUv = uv; vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D uMap; uniform float uOff; uniform float uA; uniform float uLampY; uniform float uTime; varying vec2 vUv; varying float vY;
+    void main(){
+      vec3 tex = texture2D(uMap, vec2(vUv.x * 2.0, vUv.y * ${(CAGE.shaftH / 3).toFixed(4)} + uOff)).rgb;
+      float dy = vY - uLampY, lamp = exp(-dy * dy * 0.16);
+      float flick = 0.95 + 0.05 * sin(uTime * 17.0) * sin(uTime * 5.3);
+      gl_FragColor = vec4(tex * (0.05 + 1.3 * lamp * flick), uA);
+    }`,
+  side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
+});
+const shaftCapMat = new THREE.MeshBasicMaterial({ color: 0x050403, side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, fog: false });
+const cageLight = new THREE.PointLight(0xffb468, 0, 7, 2); scene.add(cageLight);   // always in the scene so no shader recompiles; dark until the cage arrives
+const cage = { group: new THREE.Group(), sides: [], shaft: null, waveSign: null, hidRoads: false, hidBack: false, mats: [], floorMat: null, eye: 1.5 };
+const setCageAlpha = a => { for (const m of cage.mats) m.opacity = a; };
+{
+  const g = cage.group, S = CAGE.half, H = CAGE.top; g.visible = false; scene.add(g);
+  const barGeo = new THREE.CylinderGeometry(0.0075, 0.0075, H - 0.58, 6);
+  const railGeo = new THREE.BoxGeometry(2 * S, 0.035, 0.035);
+  const handGeo = new THREE.CylinderGeometry(0.015, 0.015, 2 * S - 0.12, 10); handGeo.rotateZ(Math.PI / 2);
+  const kickGeo = new THREE.PlaneGeometry(2 * S, 0.27), friezeGeo = new THREE.PlaneGeometry(2 * S, 0.25);
+  const GW = 2 * S - 0.06, GH = H - 0.32, gateGeo = new THREE.PlaneGeometry(GW, GH); gateGeo.translate(GW / 2, GH / 2, 0);   // folds toward its left-hand post
+  const friezeMat = new THREE.MeshStandardMaterial({ map: friezeTex, alphaTest: 0.45, metalness: 0.75, roughness: 0.4, envMap: ENV, envMapIntensity: 0.7, side: THREE.DoubleSide, transparent: true });
+  cage.mats = [cageIron, cageBrass, friezeMat, bulbMat, lampGlowMat];
+  for (let i = 0; i < 4; i++) {       // side i faces the road game.dirs[i]: front, right, behind, left
+    const sg = new THREE.Group(); sg.rotation.y = -i * Math.PI / 2; g.add(sg);
+    const bars = new THREE.InstancedMesh(barGeo, cageIron, 9); bars.frustumCulled = false;
+    for (let k = 1; k <= 9; k++) { M4.makeTranslation(-S + k * (S / 5), 0.3 + (H - 0.58) / 2, -S); bars.setMatrixAt(k - 1, M4); }
+    const kick = new THREE.Mesh(kickGeo, cageIron); kick.position.set(0, 0.165, -S);
+    const hand = new THREE.Mesh(handGeo, cageBrass); hand.position.set(0, 0.98, -S + 0.07);
+    const frieze = new THREE.Mesh(friezeGeo, friezeMat); frieze.position.set(0, H - 0.145, -S);
+    for (const [y, m] of [[0.02, cageIron], [0.3, cageBrass], [H - 0.28, cageBrass], [H, cageIron]]) { const r = new THREE.Mesh(railGeo, m); r.position.set(0, y, -S); sg.add(r); }
+    const gateMat = new THREE.MeshStandardMaterial({ map: gateTex, alphaTest: 0.45, metalness: 0.7, roughness: 0.42, envMap: ENV, envMapIntensity: 0.6, side: THREE.DoubleSide, emissive: 0x000000, transparent: true });
+    cage.mats.push(gateMat);
+    const gate = new THREE.Mesh(gateGeo, gateMat); gate.position.set(-S + 0.03, 0.02, -S + 0.015);
+    const sign = canvasPlane(0.3, 0.3, 512, 512, 26, true); sign.mesh.position.set(0, 1.45, -S + 0.045);
+    sg.add(bars, kick, hand, frieze, gate, sign.mesh);
+    cage.sides.push({ grp: sg, bars, kick, hand, gate, gateMat, sign });
+  }
+  const postGeo = new THREE.BoxGeometry(0.045, H, 0.045);
+  for (const [x, z] of [[-S, -S], [S, -S], [S, S], [-S, S]]) { const p = new THREE.Mesh(postGeo, cageIron); p.position.set(x, H / 2, z); g.add(p); }
+  for (const [x, z] of [[-S, -S], [S, -S], [S, S], [-S, S], [0, -S], [S, 0], [0, S], [-S, 0]]) {      // the dome: ribs up to the hanging ring
+    const c = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, H, z), new THREE.Vector3(x * 0.7, CAGE.apex - 0.06, z * 0.7), new THREE.Vector3(0, CAGE.apex, 0));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 14, 0.009, 5), cageIron));
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.013, 8, 20), cageBrass); ring.position.y = CAGE.apex + 0.075; g.add(ring);
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 14, 6), cageIron); cable.position.y = CAGE.apex + 0.15 + 7; g.add(cable);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, CAGE.apex - CAGE.lampY), cageIron); rod.position.y = (CAGE.apex + CAGE.lampY) / 2;
+  const shade = new THREE.Mesh(lampShadeGeo, cageBrass); shade.position.y = CAGE.lampY + 0.045;
+  const bulb = new THREE.Mesh(bulbGeo, bulbMat); bulb.position.y = CAGE.lampY;
+  const glow = new THREE.Sprite(lampGlowMat); glow.scale.setScalar(0.6); glow.position.y = CAGE.lampY - 0.02;
+  g.add(rod, shade, bulb, glow);
+  cage.floorMat = new THREE.MeshStandardMaterial({ map: cageFloorTex, roughness: 0.75, metalness: 0.05, transparent: true, opacity: 0 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * S, 2 * S), cage.floorMat);
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.003; floor.renderOrder = -1; g.add(floor);   // under the rings at your feet
+  const sgeo = new THREE.BoxGeometry(2 * CAGE.wall, CAGE.shaftH, 2 * CAGE.wall); sgeo.translate(0, 2, 0);
+  cage.shaft = new THREE.Mesh(sgeo, [shaftMat, shaftMat, shaftCapMat, shaftCapMat, shaftMat, shaftMat]);
+  cage.shaft.renderOrder = 3; cage.shaft.frustumCulled = false; cage.shaft.visible = false; g.add(cage.shaft);
+  cage.waveSign = canvasPlane(1.0, 0.5, 512, 256, 4, true); cage.waveSign.mesh.visible = false;
+}
+function drawWaveSign(n) {         // painted on the shaft wall at the landing you're heading for
+  const c = cage.waveSign.ctx, W = 512, H = 256; c.clearRect(0, 0, W, H);
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = 'rgba(234,222,192,0.92)';
+  fitFont(c, 'WAVE ' + n, 900, 118, W - 40); c.fillText('WAVE ' + n, W / 2, 100);
+  c.fillRect(70, 168, W - 140, 5);
+  c.font = ft(34); c.fillText('WATCH YOUR STEP', W / 2, 208);
+  c.globalCompositeOperation = 'destination-out';                  // worn paint
+  const R = rng(n * 13 + 1); for (let i = 0; i < 260; i++) { c.fillStyle = `rgba(0,0,0,${0.3 + R() * 0.7})`; c.fillRect(R() * W, R() * H, 1 + R() * 5, 1 + R() * 3); }
+  c.globalCompositeOperation = 'source-over';
+  cage.waveSign.tex.needsUpdate = true;
+}
+function restoreOutside() {
+  if (cage.hidRoads) { roads.visible = true; cage.hidRoads = false; }
+  if (cage.hidBack) { backdrop.visible = true; cage.hidBack = false; }
+}
+function hideCage() {
+  cage.group.visible = false; cage.shaft.visible = false; cage.waveSign.mesh.visible = false; cageLight.intensity = 0;
+  restoreOutside();
 }
 function drawCard(it) {            // boon handbill, Hatch Show Print style
   const st = it.picked ? 2 : it.hover ? 1 : 0;
@@ -1770,7 +1867,7 @@ function drawCard(it) {            // boon handbill, Hatch Show Print style
 }
 function showBoons(cat) {
   const pool = shuffle(BOONS.filter(b => b.cat === cat && lv(b.id) < b.max)).slice(0, 3);
-  if (!pool.length) { showDoors(); return; }
+  if (!pool.length) { showCage(); return; }
   const o = head.pos.clone(), f = head.fwdFlat.clone(), r = head.rightFlat.clone();
   const items = pool.map((b, i) => {
     const cp = canvasPlane(0.4, 0.55, 512, 704, 30, true);
@@ -1785,21 +1882,63 @@ function showBoons(cat) {
   game.choice = { kind: 'boon', cat, items, o, t: 0, armAt: 0.8, picked: null, pickT: 0 };
   setState('boon'); sfx.cardsIn();
 }
-function showDoors() {
+function showCage() {               // the cage drops round you; two of its four sides are gates with a boon on the next floor
   const cats = shuffle(Object.keys(CATS).filter(k => BOONS.some(b => b.cat === k && lv(b.id) < b.max))).slice(0, 2);
   if (!cats.length) { startWave(game.wave + 1); return; }
-  const o = head.pos.clone(), f = head.fwdFlat.clone(), r = head.rightFlat.clone();
-  const items = cats.map((cat, i) => {
-    const d = buildDoor(cat);
-    d.group.position.copy(o).addScaledVector(f, CFG.doorDist).addScaledVector(r, cats.length === 1 ? 0 : (i ? 0.8 : -0.8));
-    d.group.position.y = 0; d.group.lookAt(o.x, 0, o.z); d.group.scale.setScalar(0.001); scene.add(d.group);
-    const it = { kind: 'door', cat, door: d, delay: 0.1 + i * 0.25, hover: false, picked: false, risen: false };
-    d.panel.userData.item = it; selectables.push(d.panel);
-    return it;
+  const sides = shuffle([0, 1, 2, 3]).slice(0, cats.length), g = cage.group;
+  cage.eye = clamp(head.pos.y, 1.05, 1.85);          // signs hang just under your own eye line, whatever your height
+  setCageAlpha(1); cage.floorMat.opacity = 0;
+  g.position.set(feet.x, CAGE.drop, feet.z); g.rotation.set(0, Math.atan2(-game.front.x, -game.front.z), 0); g.visible = true;
+  cage.shaft.visible = false; shaftMat.uniforms.uA.value = 0; shaftMat.uniforms.uOff.value = 0; shaftCapMat.opacity = 0;
+  cage.waveSign.mesh.visible = false;
+  const items = [];
+  cage.sides.forEach((sd, i) => {
+    const k = sides.indexOf(i), open = k >= 0;
+    sd.bars.visible = sd.kick.visible = sd.hand.visible = !open;
+    sd.gate.visible = open; sd.gate.scale.set(1, 1, 1); sd.gateMat.emissive.setRGB(0, 0, 0);
+    sd.sign.mesh.visible = open; sd.sign.mesh.scale.setScalar(0.001); sd.sign.mesh.position.y = cage.eye - 0.12;
+    if (!open) return;
+    const cat = cats[k]; drawEmblem(sd.sign.ctx, cat); sd.sign.tex.needsUpdate = true;
+    const it = { kind: 'gate', cat, side: i, sd, delay: 0.8 + k * 0.3, hover: false, picked: false, shown: false };
+    sd.sign.mesh.userData.item = it; selectables.push(sd.sign.mesh); items.push(it);
   });
-  showTitle('PICK A DOOR', `CLEAR WAVE ${game.wave + 1} TO CLAIM WHAT'S BEHIND IT`, PAL.cream, PV.copy(o).addScaledVector(f, CFG.doorDist).setY(2.5));
-  game.choice = { kind: 'door', items, o, t: 0, armAt: 1.0, picked: null, pickT: 0 };
-  setState('doors');
+  game.choice = { kind: 'cage', items, t: 0, armAt: 1.25, picked: null, pickT: 0, landed: false, riding: false, arrived: false };
+  setState('cage');
+  sfx.cageDrop(V1.set(feet.x, 2.2, feet.z));
+  announce('PICK A GATE', cats.length > 1 ? 'TWO SIDES OF THE CAGE · TURN AND SHOOT ONE' : 'ONE SIDE OF THE CAGE · SHOOT IT', PAL.cream, 2.4);
+}
+function updateCage(ch, dt, t) {
+  const g = cage.group, kd = clamp(ch.t / 0.8, 0, 1);
+  let y = CAGE.drop * (1 - easeOutCubic(kd)), shaftA = 0, travel = 0, alpha = 1;
+  if (kd >= 1 && !ch.landed) { ch.landed = true; sfx.cageClunk(); for (const h of handList) haptic(h, 0.5, 70); }
+  if (ch.picked) {
+    const p = ch.pickT;
+    const fin = clamp((p - CAGE_T.gate) / CAGE_T.fadeIn, 0, 1), fout = clamp((p - CAGE_ARRIVE_AT - CAGE_T.hold) / CAGE_T.fadeOut, 0, 1);
+    shaftA = fin * (1 - fout);
+    const r = clamp((p - CAGE_RIDE_AT) / CAGE.ride, 0, 1);
+    travel = opts.motion ? CAGE.dist * r * r * (3 - 2 * r) : 0;            // eased start and stop; the cage itself never moves against your head
+    if (p >= CAGE_T.gate && !ch.riding) { ch.riding = true; sfx.cageRide(CAGE.ride + CAGE_T.fadeIn + 0.3); }
+    if (ch.riding && !ch.arrived && Math.floor(p * 4) !== Math.floor((p - dt) * 4)) for (const h of handList) haptic(h, 0.12, 30);   // the floor hums underfoot
+    if (p >= CAGE_ARRIVE_AT && !ch.arrived) { ch.arrived = true; sfx.cageBell(); sfx.cageClunk(); for (const h of handList) haptic(h, 0.55, 80); }
+    const lift = clamp((p - CAGE_LIFT_AT) / CAGE_T.lift, 0, 1);
+    y = 0.35 * lift * lift; alpha = 1 - lift;                               // it fades back into the dark, no sweep through your face
+    setCageAlpha(alpha);
+    const ws = cage.waveSign;
+    if (ws.mesh.visible) {
+      const sy = cage.eye - 0.05 - (opts.motion ? CAGE.dist - travel : 0);
+      ws.mesh.position.y = sy; ws.mat.color.setScalar(0.12 + 0.95 * Math.exp(-(sy - CAGE.lampY) * (sy - CAGE.lampY) * 0.16)); ws.mat.opacity = shaftA;
+    }
+  }
+  g.position.y = y;
+  cage.floorMat.opacity = clamp((ch.t - 0.8) / 0.25, 0, 1) * alpha;
+  cage.shaft.visible = shaftA > 0.001; shaftMat.uniforms.uA.value = shaftA; shaftCapMat.opacity = shaftA;
+  shaftMat.uniforms.uOff.value = -travel / 3; shaftMat.uniforms.uTime.value = t;
+  if (shaftA > 0.6) {                // walls up: hide what would show at floor level between the cage and the walls
+    if (!cage.hidRoads && roads.visible) { roads.visible = false; cage.hidRoads = true; }
+    if (!cage.hidBack && backdrop.visible) { backdrop.visible = false; cage.hidBack = true; }
+  } else restoreOutside();
+  cageLight.position.set(g.position.x, g.position.y + CAGE.lampY - 0.05, g.position.z);
+  cageLight.intensity = 3.2 * alpha * (0.94 + 0.06 * Math.sin(t * 17) * Math.sin(t * 5.3));
 }
 function applyBoon(b) {
   const L = lv(b.id) + 1; game.boons[b.id] = L;
@@ -1815,10 +1954,12 @@ function pickChoice(it) {
   if (ch.kind === 'boon') applyBoon(it.boon);
   else {
     game.pending = it.cat;
-    const C = CATS[it.cat], col = new THREE.Color(C.hex), p = it.door.group.position;
-    sfx.doorPick(p);
-    for (let i = 0; i < 60; i++) sparkFx.emit(p.x + rand(-0.45, 0.45), rand(0.1, 2.1), p.z + rand(-0.3, 0.3), rand(-1.5, 1.5), rand(0, 2), rand(-1.5, 1.5), col.r, col.g, col.b, 0.035, rand(0.4, 0.9), 1, 1.5);
-    announce(C.name + ' DOOR', `CLEAR WAVE ${game.wave + 1} TO CLAIM IT`, C.color, 1.3);
+    const C = CATS[it.cat], col = new THREE.Color(C.hex), p = it.sd.sign.mesh.getWorldPosition(new THREE.Vector3());
+    sfx.gateFold(p);
+    for (let i = 0; i < 40; i++) sparkFx.emit(p.x + rand(-0.18, 0.18), p.y + rand(-0.18, 0.18), p.z + rand(-0.18, 0.18), rand(-1.2, 1.2), rand(-0.3, 1.8), rand(-1.2, 1.2), col.r, col.g, col.b, 0.03, rand(0.3, 0.7), 2, 1.5);
+    announce(C.name + ' GATE', `CLEAR WAVE ${game.wave + 1} TO CLAIM IT`, C.color, 1.4);
+    const ws = cage.waveSign; drawWaveSign(game.wave + 1); it.sd.grp.add(ws.mesh);
+    ws.mesh.position.set(0, cage.eye - 0.05 - (opts.motion ? CAGE.dist : 0), -CAGE.wall + 0.012); ws.mesh.visible = true; ws.mat.opacity = 0;
   }
 }
 function updateChoice(dt, t) {
@@ -1827,25 +1968,19 @@ function updateChoice(dt, t) {
   const armed = ch.t >= ch.armAt && !ch.picked;
   for (const it of ch.items) {
     it.hover = armed && (hands.left.hoverItem === it || hands.right.hoverItem === it);
-    if (it.kind === 'door') {
-      const d = it.door, u = d.panelMat.uniforms, k = clamp((ch.t - it.delay) / 0.6, 0, 1);
-      u.uTime.value += dt; u.uHover.value = damp(u.uHover.value, it.hover ? 1 : 0, 12, dt);
+    if (it.kind === 'gate') {
+      const sd = it.sd, k = clamp((ch.t - it.delay) / 0.4, 0, 1);
       if (!ch.picked) {
-        if (k > 0 && !it.risen) {
-          it.risen = true; sfx.doorRise(d.group.position);
-          const col = new THREE.Color(CATS[it.cat].hex);
-          for (let i = 0; i < 30; i++) { V1.set(rand(-0.55, 0.55), 0.02, 0).applyQuaternion(d.group.quaternion).add(d.group.position); sparkFx.emit(V1.x, V1.y, V1.z, rand(-0.5, 0.5), rand(0.5, 2.5), rand(-0.5, 0.5), col.r, col.g, col.b, 0.035, rand(0.4, 0.8), 2, 1.5); }
-        }
-        d.group.scale.setScalar(Math.max(0.001, easeOutBack(k)));
-        u.uAlpha.value = k;
-        d.em.mesh.scale.setScalar(1 + 0.1 * u.uHover.value);
-        d.em.mesh.position.y = 1.3 + Math.sin(t * 2 + it.delay * 10) * 0.025;
+        if (k > 0 && !it.shown) { it.shown = true; sfx.ding(sd.sign.mesh.getWorldPosition(V2)); }    // each option rings from its own side
+        sd.sign.mesh.scale.setScalar(Math.max(0.001, easeOutBack(k)) * (it.hover ? 1.12 : 1));
+        const gl = it.hover ? 0.22 : k * (0.03 + 0.025 * Math.sin(t * 3 + it.side));
+        sd.gateMat.emissive.setRGB(gl, gl * 0.6, gl * 0.18);
       } else if (it === ch.picked) {
-        const p = ch.pickT;
-        d.hinge.rotation.y = easeOutCubic(Math.min(1, p / 0.5)) * 1.75;     // swings open, away from you
-        u.uFlash.value = Math.max(0, 1 - p * 2.5);
-        d.em.mesh.scale.setScalar(1 + p * 0.8); d.em.mat.opacity = Math.max(0, 1 - p * 1.3);
-      } else d.group.scale.setScalar(Math.max(0.001, 1 - ch.pickT / 0.35));
+        const f = easeOutCubic(Math.min(1, ch.pickT / CAGE_T.gate));
+        sd.gate.scale.x = 1 - 0.88 * f;                                 // the gate concertinas back against its post
+        sd.sign.mesh.scale.setScalar(Math.max(0.001, 1.12 * (1 - ch.pickT / 0.25)));
+        const gl = 0.22 * (1 - f); sd.gateMat.emissive.setRGB(gl, gl * 0.6, gl * 0.18);
+      } else { sd.sign.mesh.scale.setScalar(Math.max(0.001, 1 - ch.pickT / 0.3)); sd.gateMat.emissive.setRGB(0, 0, 0); }
     } else {
       const k = clamp((ch.t - it.delay) / 0.45, 0, 1);
       if (!ch.picked) it.cp.mesh.scale.setScalar(Math.max(0.001, easeOutBack(k)) * (it.hover ? 1.07 : 1));
@@ -1857,11 +1992,12 @@ function updateChoice(dt, t) {
       drawCard(it);
     }
   }
+  if (ch.kind === 'cage') updateCage(ch, dt, t);
   if (ch.picked) {
     ch.pickT += dt;
-    if (ch.pickT > (ch.kind === 'door' ? 1.2 : 1.0)) {
+    if (ch.pickT > (ch.kind === 'cage' ? CAGE_END : 1.0)) {
       const kind = ch.kind; destroyChoice();
-      if (kind === 'boon') showDoors(); else startWave(game.wave + 1);
+      if (kind === 'boon') showCage(); else startWave(game.wave + 1);
     }
   }
 }
@@ -1869,8 +2005,8 @@ function destroyChoice() {
   const ch = game.choice;
   if (ch) for (const it of ch.items) {
     if (it.kind === 'card') disposePlane(it.cp);
-    else { const d = it.door; scene.remove(d.group); d.frameMat.dispose(); d.panelMat.dispose(); disposePlane(d.em); }
   }
+  hideCage();
   game.choice = null; selectables.length = 0; title.mesh.visible = false;
   for (const h of handList) h.hoverItem = null;
 }
@@ -2277,6 +2413,13 @@ function growl(dest, t, dur, f, g) {         // hellhound/shadow-man growl: buzz
   o.connect(vca); vca.connect(bp); bp.connect(env); env.connect(dest);
   o.start(t); am.start(t); o.stop(t + dur + 0.05); am.stop(t + dur + 0.05);
 }
+function clunkAt(d, t, g = 1) { tone(d, t, 0.28, 92, { to: 44, gain: 0.8 * g }); noise(d, t, 0.12, { filter: 'lowpass', freq: 900, gain: 0.55 * g }); tone(d, t, 0.7, 612, { gain: 0.05 * g }); tone(d, t, 0.5, 1437, { gain: 0.03 * g }); }
+function creakAt(d, t, g = 0.3, len = 0.6) {    // old iron and wood under strain
+  const o = actx.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(24 + Math.random() * 6, t); o.frequency.linearRampToValueAtTime(40 + Math.random() * 8, t + len);
+  const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(620, t); bp.frequency.linearRampToValueAtTime(880, t + len); bp.Q.value = 5;
+  const gg = actx.createGain(); gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + 0.1); gg.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.1);
+  o.connect(bp); bp.connect(gg); gg.connect(d); o.start(t); o.stop(t + len + 0.15);
+}
 const sfx = {
   shot(type, pos) {
     if (!actx) return; const t = actx.currentTime, R = A.rate, D = 1 / R, d = out(pos, 1);
@@ -2351,7 +2494,34 @@ const sfx = {
     o.connect(bp); bp.connect(g); g.connect(d); o.start(t); o.stop(t + 0.75);
     tone(d, t + 0.55, 0.3, 70, { to: 40, gain: 0.6 });
   },
-  doorPick(pos) { if (!actx) return; const t = actx.currentTime; sfx.doorRise(pos); strum(out(null, 0.7), E7, t + 0.15, { gain: 0.28, hold: 0.9, release: 0.4 }); },
+  cageDrop(pos) {                  // chains rattle as the cage comes down round you
+    if (!actx) return; const t = actx.currentTime, d = out(pos, 1);
+    for (let k = 0; k < 13; k++) { const tt = t + k * 0.055 + Math.random() * 0.02; noise(d, tt, 0.035, { freq: 2400 + Math.random() * 2600, q: 6, gain: 0.16 }); tone(d, tt, 0.06, 1800 + Math.random() * 1800, { gain: 0.025 }); }
+    creakAt(d, t + 0.1, 0.18, 0.6);
+  },
+  cageClunk() { if (!actx) return; clunkAt(out(null, 0.9), actx.currentTime); },
+  gateFold(pos) {                  // the concertina gate rattles back against its post
+    if (!actx) return; const t = actx.currentTime, d = out(pos, 1);
+    for (let k = 0; k < 9; k++) { const tt = t + k * 0.042; noise(d, tt, 0.03, { freq: 2800 + k * 170, q: 5, gain: 0.22 }); tone(d, tt, 0.05, 2100 + k * 80, { gain: 0.035 }); }
+    clunkAt(d, t + 0.42, 0.55);
+  },
+  cageRide(dur) {                  // motor hum and cable whir all the way down
+    if (!actx) return; const t = actx.currentTime, d = out(null, 0.8);
+    const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 340; const g = actx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.45); g.gain.setValueAtTime(0.18, t + dur - 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g); g.connect(d);
+    for (const [type, fr] of [['sawtooth', 52], ['square', 104.6]]) {
+      const o = actx.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(fr * 0.85, t); o.frequency.linearRampToValueAtTime(fr, t + 0.5); o.frequency.setValueAtTime(fr, t + dur - 0.5); o.frequency.linearRampToValueAtTime(fr * 0.8, t + dur);
+      o.connect(f); o.start(t); o.stop(t + dur + 0.05);
+    }
+    noise(d, t, dur, { freq: 760, q: 1.3, gain: 0.06, peakAt: 0.5 });
+    for (let k = 0; k < 3; k++) creakAt(d, t + 0.35 + k * dur / 3.3, 0.12, 0.45);
+  },
+  cageBell() {                     // the old two-note landing bell
+    if (!actx) return; const t = actx.currentTime, d = out(null, 0.7);
+    for (const [f, at] of [[1174.7, 0], [880, 0.34]]) { tone(d, t + at, 1.5, f, { gain: 0.15 }); tone(d, t + at, 0.9, f * 2.76, { gain: 0.035 }); tone(d, t + at, 0.45, f * 5.4, { gain: 0.012 }); }
+  },
   cardsIn() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.5); for (let i = 0; i < 3; i++) noise(d, t + 0.1 + i * 0.12, 0.12, { freq: 1500, to: 3500, q: 1.5, gain: 0.25 }); },
   boon() {                         // slide up into a chord
     if (!actx) return; const t = actx.currentTime, d = out(null, 0.8);
@@ -3020,9 +3190,9 @@ function updateGame(dt, gdt, t) {
     }
     case 'wave': updateSpawning(gdt); break;
     case 'cleared':
-      if (game.stateT > 1.9) { if (game.pending) { const c = game.pending; game.pending = null; showBoons(c); } else showDoors(); }
+      if (game.stateT > 1.9) { if (game.pending) { const c = game.pending; game.pending = null; showBoons(c); } else showCage(); }
       break;
-    case 'boon': case 'doors': updateChoice(dt, t); break;
+    case 'boon': case 'cage': updateChoice(dt, t); break;
     case 'gameover':
       if (game.stateT > 2.2 && !game.resultsReady) { game.resultsReady = true; drawResults(true); }
       if (game.resultsReady && trig) { panel.mesh.visible = false; startRun(); break; }
@@ -3191,13 +3361,15 @@ function loop() {
   }
   renderer.render(scene, camera);
 }
+try { cage.group.visible = true; cage.shaft.visible = true; renderer.compile(scene, camera); } catch (e) { /* compiles on first use instead */ }
+cage.group.visible = false; cage.shaft.visible = false;
 renderer.setAnimationLoop(loop);
 
 // handy for testing from the console
 window.GUNFU = { game, monsters, hands, spawnMonster, startWave, setMeter: v => { game.meter = v; }, CFG, GUNS, BOONS, stat, desk, camera, scene, renderer,
-  hud, portals, selectables, thrownGuns, showDoors, showBoons, pickChoice, freezeMonster, releaseGun, damageMonster, heal, addMeter, feet, meterRing,
+  hud, portals, selectables, thrownGuns, showCage, showBoons, pickChoice, freezeMonster, releaseGun, damageMonster, heal, addMeter, feet, meterRing,
   relax, targets, sign, coach, startRelax, gunModel: () => gunModel,
-  audio: () => ({ actx, master, sfx, music, gtr: GTR.length, crackle: !!crackleBuf }) };
+  audio: () => ({ actx, master, sfx, music, gtr: GTR.length, crackle: !!crackleBuf }), cage, CAGE, cageLight };
 </script>
 </body>
 </html>
