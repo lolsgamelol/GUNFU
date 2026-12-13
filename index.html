@@ -84,7 +84,7 @@
   <button id="startXR" disabled>Checking for mixed reality…</button>
   <button id="startDesk">Desktop test mode (mouse + keyboard)</button>
   <p class="safety">Clear about 2&nbsp;m around you. To drop or throw a gun, just lift your middle finger off the grip button. Keep hold of the controller itself and wear the wrist straps.</p>
-  <p class="small">Best score: <span id="best">0</span><br>Put a <code>music.mp3</code> in the same folder to play your own track instead of the built-in blues.</p>
+  <p class="small">Best score: <span id="best">0</span><br>Soundtrack: put <code>menu.mp3</code>, <code>encounter.mp3</code>, <code>elevator.mp3</code> and <code>reward.mp3</code> in an <code>audio</code> folder next to this page. Any that are missing fall back to the built-in blues.</p>
 </div></div>
 <div id="deskHud"><div id="cross"></div>
   <div id="deskHelp">Click to lock mouse · <b>Left click</b> right gun · <b>Right click</b> left gun · slow blues: look down and shoot the ring at your feet<br>
@@ -258,6 +258,7 @@ for (const [k, id] of [['laser', 'optLaser'], ['music', 'optMusic'], ['doves', '
 let best = 0;
 try { best = parseInt(localStorage.getItem('gunfu_best') || '0', 10) || 0; } catch (e) { /* storage blocked */ }
 $('best').textContent = best.toLocaleString();
+for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => { if (game.state === 'menu') initAudio(); }, { passive: true });
 let menuMode = 'relax';                        // first visit starts in relax mode; after that, your last choice
 try { menuMode = localStorage.getItem('gunfu_mode') || 'relax'; } catch (e) { /* storage blocked */ }
 function setMenuMode(m) {
@@ -2214,7 +2215,7 @@ function startRelax() {
   setState('relax'); coachKey = ''; coach.mesh.visible = true; coachSnap = true;
   panel.mesh.visible = false; hud.mesh.visible = true; hudKey = ''; hudSnap = true;
   announce('RELAX MODE', 'NO MONSTERS. TAKE YOUR TIME.', PAL.steel, 2.2);
-  music.bpm = 76; musicStart();
+  music.bpm = 76;
 }
 function updateRelax(dt) {
   if (relax.nice > 0) {
@@ -2305,7 +2306,7 @@ function initAudio() {
   noiseBuf = actx.createBuffer(1, actx.sampleRate * 3, actx.sampleRate);
   const ch = noiseBuf.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
   renderGuitar(); crackleBuf = makeCrackle();
-  loadCustomMusic();
+  loadTracks();
 }
 function renderGuitar() {
   const sr = actx.sampleRate;
@@ -2539,28 +2540,113 @@ function updateListener() {
   } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
 }
 
-// built-in blues (or your music.mp3): a 12-bar shuffle in E, faster every wave; slow blues halves it like a record winding down
-const music = { started: false, nextT: 0, step: 0, bpm: 90, buffer: null, src: null, crackle: null };
+// ---------------------------------------------------------------- soundtrack: a track for each moment (your ElevenLabs files in ./audio), built-in blues as the fallback
+// built-in blues: a 12-bar shuffle in E, faster every wave; slow blues halves it like a record winding down
+const music = { started: false, nextT: 0, step: 0, bpm: 90, crackle: null };
 const FORM = ['E', 'E', 'E', 'E', 'A', 'A', 'E', 'E', 'B', 'A', 'E', 'B'];
 const SHUF = { E: [82.41, 123.47, 138.59], A: [110, 164.81, 185], B: [123.47, 185, 207.65] };   // root, fifth, sixth: the boogie
-async function loadCustomMusic() {
-  try {
-    const r = await fetch('music.mp3', { cache: 'no-cache' }); if (!r.ok) return;
-    music.buffer = await actx.decodeAudioData(await r.arrayBuffer());
-    if (music.started) musicStart();
-  } catch (e) { /* no custom track */ }
+const TRACKS = {                    // target = loudness each take is matched to, so any take you pick sits right in the mix
+  menu:      { urls: ['audio/menu.mp3'], target: 0.24, xf: 2.5 },
+  encounter: { urls: ['audio/encounter.mp3', 'music.mp3'], target: 0.22, xf: 1.5 },
+  elevator:  { urls: ['audio/elevator.mp3'], target: 0.18, xf: 2.0 },
+  reward:    { urls: ['audio/reward.mp3'], target: 0.12, xf: 0, seamless: true },   // generated as a seamless loop
+};
+const sound = { bufs: {}, info: {}, voices: [], key: null, resume: {}, lastT: 0, loading: false };
+async function loadTracks() {
+  if (sound.loading) return; sound.loading = true;
+  for (const [name, T] of Object.entries(TRACKS)) {
+    for (const url of T.urls) {
+      try {
+        const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) continue;
+        const buf = await actx.decodeAudioData(await r.arrayBuffer());
+        sound.info[name] = analyseTrack(buf, T); sound.bufs[name] = buf; break;
+      } catch (e) { /* missing or undecodable: try the next, then fall back */ }
+    }
+  }
 }
-function musicStop() {
-  if (music.src) { try { music.src.stop(); } catch (e) { /* already stopped */ } music.src = null; }
+function analyseTrack(buf, T) {     // level-match the take, and find where the music really starts and ends (no silent tails in the loop)
+  const d = buf.getChannelData(0), sr = buf.sampleRate, win = Math.max(64, Math.floor(sr * 0.05)), n = Math.floor(d.length / win), rms = new Float32Array(n);
+  for (let w = 0; w < n; w++) { let s = 0; for (let i = w * win; i < (w + 1) * win; i += 4) s += d[i] * d[i]; rms[w] = Math.sqrt(s / (win / 4)); }
+  const med = Array.from(rms).sort((a, b) => a - b)[Math.floor(n * 0.5)] || 0.01;
+  let a = 0; while (a < n - 1 && rms[a] < med * 0.2) a++;
+  let b = n - 1; while (b > a && rms[b] < med * 0.35) b--;
+  let tot = 0; for (let w = a; w <= b; w++) tot += rms[w] * rms[w];
+  const level = Math.sqrt(tot / Math.max(1, b - a + 1)) || 0.1;
+  return { start: T.seamless ? 0 : a * win / sr, end: T.seamless ? buf.duration : Math.min(buf.duration, (b + 1) * win / sr), gain: clamp(T.target / level, 0.2, 2.5), level };
+}
+function wantTrack() {
+  const s = game.state;
+  if (s === 'menu' || s === 'calibrate' || s === 'relax') return 'menu';
+  if (s === 'gameover') return game.stateT > 1.6 ? 'menu' : null;
+  if (s === 'boon' || (s === 'cleared' && game.stateT > 0.9)) return 'reward';
+  if (s === 'cage') return 'elevator';
+  return 'encounter';               // intro, waves, the first beat of a clear, the run-in from relax
+}
+function startVoice(name) {
+  const buf = sound.bufs[name], info = sound.info[name], T = TRACKS[name], now = actx.currentTime;
+  const out = actx.createGain(); out.gain.setValueAtTime(0.0001, now); out.gain.exponentialRampToValueAtTime(info.gain, now + 0.9); out.connect(musicBus);
+  let pos = sound.resume[name] || info.start;
+  if (pos < info.start || pos > info.end - (T.xf + 1)) pos = info.start;
+  const v = { name, buf, info, T, out, parts: [], pos, rate: 1, eff: 1, dead: false, endAt: 0 };
+  if (T.seamless) { const s = actx.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(out); s.start(now, pos % buf.duration); v.parts.push({ s, g: null }); }
+  else spawnPart(v, pos, 0);
+  sound.voices.push(v);
+}
+function spawnPart(v, offset, fadeIn) {
+  const now = actx.currentTime, s = actx.createBufferSource(), g = actx.createGain();
+  s.buffer = v.buf; s.playbackRate.value = v.eff; s.connect(g); g.connect(v.out);
+  if (fadeIn > 0) { g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(1, now + fadeIn); }
+  s.start(now, offset); v.parts.push({ s, g }); v.pos = offset;
+}
+function fadeVoice(v, dur, tape) {  // tape: the record winds down as it fades (game over)
+  const now = actx.currentTime; v.dead = true; v.endAt = now + dur + 0.25; sound.resume[v.name] = v.pos;
+  v.out.gain.cancelScheduledValues(now); v.out.gain.setValueAtTime(Math.max(0.0001, v.out.gain.value), now); v.out.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  for (const p of v.parts) {
+    if (tape) { p.s.playbackRate.cancelScheduledValues(now); p.s.playbackRate.setValueAtTime(Math.max(0.1, p.s.playbackRate.value), now); p.s.playbackRate.linearRampToValueAtTime(0.15, now + dur); }
+    try { p.s.stop(now + dur + 0.1); } catch (e) { /* already stopped */ }
+  }
+}
+function tickVoice(v, dt, now) {
+  if (v.dead) return;
+  const rate = v.name === 'encounter' && game.slow > 0 ? 0.6 : 1;           // slow blues drags the record
+  if (rate !== v.rate) { v.rate = rate; for (const p of v.parts) p.s.playbackRate.setTargetAtTime(rate, now, 0.12); }
+  v.eff += (v.rate - v.eff) * (1 - Math.exp(-dt / 0.12));
+  if (v.T.seamless) { v.pos = (v.pos + dt * v.eff) % v.buf.duration; return; }
+  v.pos += dt * v.eff;
+  if (v.pos >= v.info.end - v.T.xf) {                                       // crossfade back round to where the music starts
+    const old = v.parts[v.parts.length - 1];
+    old.g.gain.cancelScheduledValues(now); old.g.gain.setValueAtTime(Math.max(0.0001, old.g.gain.value), now); old.g.gain.exponentialRampToValueAtTime(0.0001, now + v.T.xf);
+    try { old.s.stop(now + v.T.xf + 0.1); } catch (e) { /* already stopped */ }
+    spawnPart(v, v.info.start, Math.min(0.6, v.T.xf * 0.5));
+    v.parts = v.parts.slice(-2);
+  }
+}
+function musicTapeStop() {
+  for (const v of sound.voices) if (!v.dead) fadeVoice(v, 1.1, true);
+  if (music.started) synthStop();
+  sound.key = 'tape';
+}
+function musicUpdate() {
+  const now = actx.currentTime, dt = Math.min(0.1, Math.max(0, now - (sound.lastT || now))); sound.lastT = now;
+  const want = opts.music ? wantTrack() : null;
+  const kind = !want ? null : sound.bufs[want] ? 'file' : (want === 'encounter' || (want === 'menu' && game.state === 'relax')) ? 'synth' : null;
+  const key = kind ? want + ':' + kind : null;
+  if (key !== sound.key) {
+    for (const v of sound.voices) if (!v.dead) fadeVoice(v, v.name === 'reward' ? 0.8 : 1.2);
+    if (music.started) synthStop();
+    if (kind === 'file') startVoice(want); else if (kind === 'synth') synthStart();
+    sound.key = key;
+  }
+  for (const v of sound.voices) tickVoice(v, dt, now);
+  if (sound.voices.some(v => v.dead && now > v.endAt)) sound.voices = sound.voices.filter(v => !(v.dead && now > v.endAt));
+  if (music.started) synthTick();
+}
+function synthStop() {
   if (music.crackle) { try { music.crackle.stop(); } catch (e) { /* already stopped */ } music.crackle = null; }
   music.started = false;
 }
-function musicStart() {
-  if (!actx || !opts.music) return; musicStop();
-  if (music.buffer) {
-    const s = actx.createBufferSource(); s.buffer = music.buffer; s.loop = true;
-    const g = actx.createGain(); g.gain.value = 2.2; s.connect(g); g.connect(musicBus); s.start(); music.src = s; music.started = true; return;
-  }
+function synthStart() {
+  if (!actx) return; synthStop();
   music.started = true; music.nextT = actx.currentTime + 0.1; music.step = 0;
   if (crackleBuf) { const s = actx.createBufferSource(); s.buffer = crackleBuf; s.loop = true; const g = actx.createGain(); g.gain.value = 0.4; s.connect(g); g.connect(musicBus); s.start(); music.crackle = s; }
 }
@@ -2595,10 +2681,8 @@ function turnStep(t, r, beat) {          // turnaround: walk down under the high
   pluck(musicIn, walk[beat] * r, t, { hold: 0.18, release: 0.08, gain: 0.26 });
   pluck(musicIn, 329.63 * r, t + 0.01, { hold: 0.18, release: 0.08, gain: 0.18 });
 }
-function musicUpdate() {
-  if (!music.started) return;
+function synthTick() {
   const slow = game.slow > 0;
-  if (music.src) { music.src.playbackRate.setTargetAtTime(slow ? 0.6 : 1, actx.currentTime, 0.12); return; }
   if (music.crackle) music.crackle.playbackRate.setTargetAtTime(slow ? 0.55 : 1, actx.currentTime, 0.15);
   const r = slow ? 0.5 : 1, trip = 60 / (music.bpm * r) / 3;
   if (music.nextT < actx.currentTime - 0.3) music.nextT = actx.currentTime + 0.05;   // fell behind (paused)
@@ -3089,7 +3173,7 @@ function startRun() {
   hands.right.phase = 'wait'; hands.right.timer = 1.1; hands.right.nextType = 'pistol';
   setState('intro'); announce('MIDNIGHT AT THE CROSSROADS', 'CATCH: SQUEEZE GRIP AS THE RING CLOSES', PAL.whiskey, 2.6);
   panel.mesh.visible = false; hud.mesh.visible = true; hudKey = ''; hudSnap = true;
-  musicStart();
+  sound.resume.encounter = 0;        // a fresh run starts the fight track from the top
 }
 function buildQueue(cfg) {
   const q = []; let last = -1, streak = 0;
@@ -3156,7 +3240,7 @@ function gameOver() {
   if (game.newBest) { best = game.score; try { localStorage.setItem('gunfu_best', String(best)); } catch (e) { /* storage blocked */ } }
   game.resultsReady = false; drawResults(false);
   panel.mesh.visible = true; panelSnap = true; ann.mesh.visible = false; hud.mesh.visible = false;
-  sfx.gameover(); musicStop();
+  sfx.gameover(); musicTapeStop();
 }
 function updateGame(dt, gdt, t) {
   game.stateT += dt;
@@ -3357,8 +3441,8 @@ function loop() {
     updateUI(dt, t);
     updateOverlay(dt, t);
     updateMeterGlow(t);
-    if (actx) { updateListener(); musicUpdate(); }
   }
+  if (actx) { updateListener(); musicUpdate(); }        // also on the title screen, for the menu music
   renderer.render(scene, camera);
 }
 try { cage.group.visible = true; cage.shaft.visible = true; renderer.compile(scene, camera); } catch (e) { /* compiles on first use instead */ }
@@ -3369,7 +3453,7 @@ renderer.setAnimationLoop(loop);
 window.GUNFU = { game, monsters, hands, spawnMonster, startWave, setMeter: v => { game.meter = v; }, CFG, GUNS, BOONS, stat, desk, camera, scene, renderer,
   hud, portals, selectables, thrownGuns, showCage, showBoons, pickChoice, freezeMonster, releaseGun, damageMonster, heal, addMeter, feet, meterRing,
   relax, targets, sign, coach, startRelax, gunModel: () => gunModel,
-  audio: () => ({ actx, master, sfx, music, gtr: GTR.length, crackle: !!crackleBuf }), cage, CAGE, cageLight };
+  audio: () => ({ actx, master, sfx, music, sound, gtr: GTR.length, crackle: !!crackleBuf }), cage, CAGE, cageLight };
 </script>
 </body>
 </html>
