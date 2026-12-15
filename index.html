@@ -47,6 +47,9 @@
   #modeNote { font-size: 14.5px; margin: 0 0 14px; line-height:1.5; min-height: 44px; color: var(--sepia); }
   #startXR { background: var(--ink); color: var(--paper); box-shadow: 5px 5px 0 var(--ox); }
   #startXR:disabled { background:#7d6a55; box-shadow:none; color:#e8dcc4; cursor:not-allowed; font-size:16px; }
+  #startVR { background: var(--indigo); color: var(--paper); box-shadow: 5px 5px 0 var(--ink); }
+  #startVR[hidden] { display: none; }
+  #startVR small { display:block; font-family: "Special Elite", "Courier New", monospace; font-size:12.5px; letter-spacing:0.5px; margin-top:4px; }
   #startDesk { background: transparent; color: var(--ink); border: 2px solid var(--ink); font-size: 14px; padding: 11px; font-family: "Special Elite", "Courier New", monospace; }
   .safety { font-size: 13.5px; color: #5a1a14; background: rgba(156,42,42,0.08); padding: 9px 13px; border: 1px dashed var(--ox); line-height:1.5; }
   .small { font-size: 13px; color: var(--sepia); line-height:1.5; }
@@ -60,14 +63,14 @@
 </head>
 <body>
 <div id="menu"><div class="card">
-  <p class="admit">ADMIT ONE &nbsp;·&nbsp; MIXED REALITY &nbsp;·&nbsp; QUEST 3 / 3S</p>
+  <p class="admit">ADMIT ONE &nbsp;·&nbsp; MIXED REALITY OR VR &nbsp;·&nbsp; QUEST 3 / 3S</p>
   <h1>GUN <span>GEECHEE</span></h1>
   <p class="tag">— <b>CROSSROADS BLUES</b> —</p>
   <ul class="how">
     <li><b>One night at the crossroads.</b> From nine o'clock to midnight, Buh Wolf, hellhounds, buzzards, razorbacks and worse come down the four roads, a wave every quarter hour. Live to midnight and Old Scratch himself comes to play. A pistol in each hand; hold the grips to keep hold of them.</li>
     <li><b>Let go to reload.</b> Relax your grip and the gun drops. Make a throwing motion as you let go and it flies: a thrown gun that hits is a <b>GUN FU</b> kill.</li>
     <li><b>Catch your reload.</b> A fresh gun is tossed at your hand. Squeeze the grip as the ring closes around your hand. Miss it and it turns up in your hand a second later.</li>
-    <li><b>Ride the cage.</b> After each wave a birdcage elevator drops round you. Two of its four sides are gates offering <span class="h">Soul</span>, <span class="m">Mojo</span> or <span class="g">Iron</span>: turn, shoot one, and ride down to the next wave. Clear it to claim the boon, then shoot 1 of 3 handbills. After wave 4 one gate leads to Raw Head, if you dare; after wave 6, to the juke joint, where headshots, thrown guns and perfect catches buy a hot plate, a song or a deal. The Boll Weevil Queen waits below wave 7 whichever gate you take.</li>
+    <li><b>Ride the cage.</b> After each wave a birdcage elevator drops round you. The sides on your left and right are gates offering <span class="h">Soul</span>, <span class="m">Mojo</span> or <span class="g">Iron</span>: turn, shoot one, and ride down to the next wave. Clear it to claim the boon, then shoot 1 of 3 handbills. After wave 4 one gate leads to Raw Head, if you dare; after wave 6, to the juke joint, where headshots, thrown guns and perfect catches buy a hot plate, a song or a deal. The Boll Weevil Queen waits below wave 7 whichever gate you take.</li>
     <li><b>Slow blues.</b> Kills fill the chalk ring around your feet with mojo. When it glows, <b>shoot the floor inside it</b> and the world slows down until the ring drains, then it cools off for 10 seconds.</li>
   </ul>
   <div class="opts">
@@ -84,8 +87,9 @@
   </div>
   <p id="modeNote"></p>
   <button id="startXR" disabled>Checking for mixed reality…</button>
+  <button id="startVR" hidden>START  ·  VR<small>the whole crossroads around you, no passthrough</small></button>
   <button id="startDesk">Desktop test mode (mouse + keyboard)</button>
-  <p class="safety">Clear about 2&nbsp;m around you. To drop or throw a gun, just lift your middle finger off the grip button. Keep hold of the controller itself and wear the wrist straps.</p>
+  <p class="safety">Clear about 2&nbsp;m around you, and in VR keep your Quest boundary on: you won't see the room. To drop or throw a gun, just lift your middle finger off the grip button. Keep hold of the controller itself and wear the wrist straps.</p>
   <p class="small">Best score: <span id="best">0</span><br>Soundtrack: put <code>menu.mp3</code>, <code>encounter.mp3</code>, <code>elevator.mp3</code> and <code>reward.mp3</code> in an <code>audio</code> folder next to this page, the sound effects in <code>audio/sfx</code> and the narrator in <code>audio/voice</code> (named as they download from ElevenLabs, or as on the nodes); <code>juke.mp3</code> is optional. Foe models go in a <code>models</code> folder (<code>wolf.glb</code>, <code>hound.glb</code> …). Anything missing falls back to the built-in sounds and bodies.<br><span id="sndStatus">Tap anywhere to check which sound files loaded.</span></p>
 </div></div>
 <div id="deskHud"><div id="cross"></div>
@@ -102,7 +106,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* =====================================================================
-   GUN GEECHEE — mixed reality bullet ballet (Quest 3 / 3S, WebXR immersive-ar)
+   GUN GEECHEE — mixed reality bullet ballet (Quest 3 / 3S, WebXR immersive-ar; or immersive-vr in the night crossroads)
    v2: hold grip to hold a gun, catch your reloads, roguelike doors + boons.
    Balance lives in CFG, GUNS, MTYPES, waveConfig() and TUNE.
    ===================================================================== */
@@ -2714,10 +2718,16 @@ function nextFloor(n) {             // what's painted at the bottom of the shaft
   if (AREA1[n] && AREA1[n].boss === 'queen') return ['THE QUEEN', 'NO WAY ROUND HER'];
   return ['WAVE ' + n, 'WATCH YOUR STEP'];
 }
-function showCage() {               // the cage drops round you; two of its four sides are gates: a boon on the next floor, or somewhere else
+function cageSides(count) {         // the gates hang on your left and right as you stand when it drops: never ahead, never behind you
+  let ahead = 0;                     // the side (road) you're most nearly facing
+  for (let i = 1; i < 4; i++) if (game.dirs[i].dot(head.fwdFlat) > game.dirs[ahead].dot(head.fwdFlat)) ahead = i;
+  const left = (ahead + 3) % 4, right = (ahead + 1) % 4;         // sides run front, right, behind, left: clockwise
+  return { left, right, sides: count >= 2 ? shuffle([left, right]) : [Math.random() < 0.5 ? left : right] };
+}
+function showCage() {               // the cage drops round you; the sides on your left and right are gates: a boon on the next floor, or somewhere else
   const gates = cageGates();
   if (!gates.length) { afterRide(); return; }
-  const sides = shuffle([0, 1, 2, 3]).slice(0, gates.length), g = cage.group;
+  const LR = cageSides(gates.length), sides = LR.sides, g = cage.group;
   cage.eye = clamp(head.pos.y, 1.05, 1.85);          // signs hang just under your own eye line, whatever your height
   setCageAlpha(1); cage.floorMat.opacity = 0;
   g.position.set(feet.x, CAGE.drop, feet.z); g.rotation.set(0, Math.atan2(-game.front.x, -game.front.z), 0); g.visible = true;
@@ -2738,7 +2748,7 @@ function showCage() {               // the cage drops round you; two of its four
   setState('cage');
   sfx.cageDrop(V1.set(feet.x, 2.2, feet.z));
   const n = game.wave, sub = n === 4 ? 'RAW HEAD WAITS BEHIND ONE · OR WALK ON BY' : n === 6 ? 'THE JUKE JOINT, OR A BOON' : n + 1 === LAST_WAVE ? 'MIDNIGHT IS BELOW · TAKE A BOON FOR THE ROAD'
-    : AREA1[n + 1] && AREA1[n + 1].boss === 'queen' ? 'THE QUEEN IS BELOW · NO WAY ROUND HER' : gates.length > 1 ? 'TWO SIDES OF THE CAGE · TURN AND SHOOT ONE' : 'ONE SIDE OF THE CAGE · SHOOT IT';
+    : AREA1[n + 1] && AREA1[n + 1].boss === 'queen' ? 'THE QUEEN IS BELOW · NO WAY ROUND HER' : gates.length > 1 ? 'LEFT OR RIGHT · TURN AND SHOOT ONE' : sides[0] === LR.left ? 'ON YOUR LEFT · SHOOT IT' : 'ON YOUR RIGHT · SHOOT IT';
   announce('PICK A GATE', sub, PAL.cream, 2.6);
   say('pick-a-gate', { chance: VO.run.cage++ < 2 ? 1 : 0.5, delay: 0.5, wait: 3 });
 }
@@ -4182,12 +4192,25 @@ function dropShield(m) {
   popup("DOOR'S DOWN!", PV.copy(m.headPos).setY(m.headPos.y + 0.3), PAL.whiskey, 1.0);
   sfx.doorFall(V1); m.door = null;
 }
-function updateProps(dt) {
+const PROP_N = new THREE.Vector3(), PROP_UP = new THREE.Vector3(0, 1, 0), PROP_DN = new THREE.Vector3(0, -1, 0);
+function updateProps(dt) {           // Buh Bear's door, knocked loose: it tumbles, falls over flat when it hits the dirt, sinks away
   for (let i = props.length - 1; i >= 0; i--) {
     const p = props[i], ms = p.mesh; p.t += dt;
-    if (ms.position.y > 0.05 || p.vel.y > 0) { p.vel.y -= 9.8 * dt; ms.position.addScaledVector(p.vel, dt); ms.rotateX(p.spin * dt); }
-    if (ms.position.y < 0.05) { ms.position.y = 0.05; p.vel.set(0, 0, 0); }
-    if (p.t > 2.5) ms.scale.multiplyScalar(Math.exp(-6 * dt));
+    if (!p.landed) {
+      p.vel.y -= 9.8 * dt; ms.position.addScaledVector(p.vel, dt); ms.rotateX(p.spin * dt); ms.updateMatrixWorld();
+      const e = ms.matrixWorld.elements;                     // how far its lowest corner hangs below its middle (a 0.62 x 0.8 x 0.06 slab, scaled)
+      const low = 0.33 * Math.abs(e[1]) + 0.4 * Math.abs(e[5]) + 0.03 * Math.abs(e[9]);
+      if (p.vel.y < 0 && ms.position.y - low <= 0) {        // down: it falls over onto whichever face is nearer the ground
+        p.landed = true; p.vel.set(0, 0, 0); p.restY = 0.03 * ms.scale.x;
+        PROP_N.set(0, 0, 1).applyQuaternion(ms.quaternion);
+        p.flat = new THREE.Quaternion().setFromUnitVectors(PROP_N, PROP_N.y < 0 ? PROP_DN : PROP_UP).multiply(ms.quaternion);
+      }
+    } else {
+      const k = 1 - Math.exp(-14 * dt);
+      ms.quaternion.slerp(p.flat, k); ms.position.y += (p.restY - ms.position.y) * k;
+    }
+    if (p.t > 2.5) { if (p.landed) p.restY -= 0.12 * dt; else ms.position.y -= 0.12 * dt; }   // and sinks into the road
+    if (p.t > 2.6) ms.scale.multiplyScalar(Math.exp(-5 * dt));
     if (p.t > 3.2) { scene.remove(ms); props.splice(i, 1); }
   }
 }
@@ -4962,22 +4985,22 @@ for (let i = 0; i < 2; i++) {
     for (const h of handList) if (h.obj === c) { h.obj = null; h.src = null; c.remove(h.holder); h.dot.visible = false; hideRings(h); }
   });
 }
-const startBtn = $('startXR');
+const startBtn = $('startXR'), vrBtn = $('startVR');   // mixed reality (your room, passthrough) or VR (the night crossroads all round you)
 if (navigator.xr && navigator.xr.isSessionSupported) {
-  navigator.xr.isSessionSupported('immersive-ar').then(ok => {
-    if (ok) { xrMode = 'immersive-ar'; startBtn.disabled = false; startBtn.textContent = 'START  ·  MIXED REALITY'; return; }
-    return navigator.xr.isSessionSupported('immersive-vr').then(v => {
-      if (v) { xrMode = 'immersive-vr'; startBtn.disabled = false; startBtn.textContent = 'START  ·  VR (no passthrough on this device)'; }
-      else startBtn.textContent = 'Open this page in the Quest browser to play';
-    });
-  }).catch(() => { startBtn.textContent = 'WebXR unavailable. Open in the Quest browser'; });
+  const can = m => navigator.xr.isSessionSupported(m).catch(() => false);
+  Promise.all([can('immersive-ar'), can('immersive-vr')]).then(([ar, vr]) => {
+    if (ar) { startBtn.dataset.mode = 'immersive-ar'; startBtn.disabled = false; startBtn.textContent = 'START  ·  MIXED REALITY'; vrBtn.hidden = !vr; }
+    else if (vr) { startBtn.dataset.mode = 'immersive-vr'; startBtn.disabled = false; startBtn.textContent = 'START  ·  VR (no passthrough on this device)'; }
+    else startBtn.textContent = 'Open this page in the Quest browser to play';
+  });
 } else startBtn.textContent = 'WebXR unavailable. Open in the Quest browser (HTTPS)';
-async function startXR() {
-  if (!xrMode) return;
-  initAudio(); game.mode = menuMode;
+async function startXR(mode) {
+  if (!mode) return;
+  const btn = mode === 'immersive-vr' && !vrBtn.hidden ? vrBtn : startBtn;
+  xrMode = mode; initAudio(); game.mode = menuMode;
   let session;
   try { session = await navigator.xr.requestSession(xrMode, { requiredFeatures: ['local-floor'] }); }
-  catch (err) { startBtn.textContent = 'Could not start: ' + err.message; return; }
+  catch (err) { btn.textContent = 'Could not start: ' + err.message; return; }
   renderer.xr.setReferenceSpaceType('local-floor');
   await renderer.xr.setSession(session);
   setBackdrop(xrMode !== 'immersive-ar'); pointScale.value = 900;
@@ -4989,7 +5012,8 @@ async function startXR() {
   });
   enterCalibrate();
 }
-startBtn.addEventListener('click', startXR);
+startBtn.addEventListener('click', () => startXR(startBtn.dataset.mode));
+vrBtn.addEventListener('click', () => startXR('immersive-vr'));
 $('startDesk').addEventListener('click', startDesktop);
 
 // ---------------------------------------------------------------- main loop
@@ -5015,6 +5039,7 @@ function loop() {
     updateCasings(gdt);
     inkFx.update(gdt); sparkFx.update(gdt); featherFx.update(gdt);
     updateDoves(gdt);
+    updateProps(gdt);                   // a barn door knocked loose falls, lies down and goes (it hung in the air for good before)
     updatePortals(gdt, dt, t);
     updateRing(t);
     updateMeterRing(dt, t);
