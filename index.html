@@ -90,7 +90,7 @@
   <button id="startVR" hidden>START  ·  VR<small>the whole crossroads around you, no passthrough</small></button>
   <button id="startDesk">Desktop test mode (mouse + keyboard)</button>
   <p class="safety">Clear about 2&nbsp;m around you, and in VR keep your Quest boundary on: you won't see the room. To drop or throw a gun, just lift your middle finger off the grip button. Keep hold of the controller itself and wear the wrist straps.</p>
-  <p class="small">Best score: <span id="best">0</span><br>Soundtrack: put <code>menu.mp3</code>, <code>encounter.mp3</code>, <code>elevator.mp3</code> and <code>reward.mp3</code> in an <code>audio</code> folder next to this page, the sound effects in <code>audio/sfx</code> and the narrator in <code>audio/voice</code> (named as they download from ElevenLabs, or as on the nodes); <code>juke.mp3</code> is optional. Foe models go in a <code>models</code> folder (<code>wolf.glb</code>, <code>hound.glb</code> …). Anything missing falls back to the built-in sounds and bodies.<br><span id="sndStatus">Tap anywhere to check which sound files loaded.</span></p>
+  <p class="small">Best score: <span id="best">0</span><br>Soundtrack: put <code>menu.mp3</code>, <code>encounter.mp3</code>, <code>elevator.mp3</code> and <code>reward.mp3</code> in an <code>audio</code> folder next to this page, the sound effects in <code>audio/sfx</code> and the narrator in <code>audio/voice</code> (named as they download from ElevenLabs, or as on the nodes); <code>juke.mp3</code> is optional. Foe models go in a <code>models</code> folder (<code>wolf.glb</code>, <code>hound.glb</code> …). Breakable props go in <code>models/props</code> and scenery in <code>models/scenery</code> (<code>jug.glb</code>, <code>fence.glb</code> …). Anything missing falls back to the built-in sounds and bodies.<br><span id="sndStatus">Tap anywhere to check which sound files loaded.</span><span id="mdlStatus"></span></p>
 </div></div>
 <div id="deskHud"><div id="cross"></div>
   <div id="deskHelp">Click to lock mouse · <b>Left click</b> right gun · <b>Right click</b> left gun · slow blues: look down and shoot the ring at your feet<br>
@@ -1981,8 +1981,11 @@ function updateBullets(dt) {
         if (th) { V3.copy(V1).lerp(V2, th.s); hitTarget(th.tg, V3, false); b.active = false; continue; }
         if (signHit(V1, V2)) { b.active = false; startFightFromRelax(); continue; }
       }
-      const hit = segHitMonster(V1, V2, 0, b.hitSet);
-      if (hit) {
+      const hit = segHitMonster(V1, V2, 0, b.hitSet), wh = segHitWorld(V1, V2, b.hitSet);
+      if (wh && (!hit || wh.s < hit.s)) {             // a prop, a haint or the scenery got in the way first
+        V3.copy(V1).lerp(V2, wh.s); const pr = wh.prop; hitWorld(wh, V3, b.vel, 1);
+        if (b.pierce > 0 && pr) { b.pierce--; b.hitSet.add(pr); } else { b.active = false; continue; }
+      } else if (hit) {
         const m = hit.m, wasHead = hit.head;
         V3.copy(V1).lerp(V2, hit.s);
         damageMonster(m, b.dmg * (wasHead ? CFG.headMult : 1), V3, b.vel, { head: wasHead, impulse: b.impulse, shot: b.shot, freeze: b.freeze });
@@ -2779,6 +2782,7 @@ function updateCage(ch, dt, t) {
   cage.shaft.visible = shaftA > 0.001; shaftMat.uniforms.uA.value = shaftA; shaftCapMat.opacity = shaftA;
   shaftMat.uniforms.uOff.value = -travel / 3; shaftMat.uniforms.uTime.value = t;
   if (shaftA > 0.6) {                // walls up: hide what would show at floor level between the cage and the walls
+    if (!cage.hidPortals) worldBehindWalls();
     cage.hidPortals = true;
     if (!cage.hidRoads && roads.visible) { roads.visible = false; cage.hidRoads = true; }
     if (!cage.hidBack && backdrop.visible) { backdrop.visible = false; cage.hidBack = true; }
@@ -3366,10 +3370,10 @@ function makeCrackle() {           // 78 rpm surface noise: thin hiss, ticks, th
   }
   return b;
 }
-function out(pos, vol = 1) {
+function out(pos, vol = 1, roll = 0.8) {      // roll: how fast it fades with distance (far-off sounds, low)
   const g = actx.createGain(); g.gain.value = vol;
   if (pos) {
-    const p = actx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.0; p.maxDistance = 50; p.rolloffFactor = 0.8;
+    const p = actx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.0; p.maxDistance = 50; p.rolloffFactor = roll;
     if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
     g.connect(p); p.connect(sfxBus);
   } else g.connect(sfxBus);
@@ -3621,6 +3625,12 @@ const SFX_DEFS = {        // name: [loudness (K-weighted, loudest 50 ms) at 1 m,
   'buzzard-screech': [0.16, 1], 'hog-snort': [0.1, 1], 'hog-charge': [0.15, 1], 'painter-scream': [0.22, 1], 'bones-collapse': [0.15, 1],
   'queen-screech': [0.22, 1], 'burrow-rumble': [0.14, 1], 'ricochet': [0.1, 1], 'door-fall': [0.15, 1], 'bell-toll': [0.2, 1],
   'vanish': [0.15, 1], 'burn-up': [0.12, 1], 'register': [0.1, 1], 'guitar-note': [0.11, 1],
+  // breakable props, nickels, haints, stray rounds in the scenery, and the night itself (the loops are matched by their average level)
+  'prop-jug': [0.16, 0], 'prop-jar': [0.15, 0], 'prop-gourd': [0.12, 0], 'prop-sack': [0.11, 0], 'prop-crate': [0.17, 0], 'prop-crate-hit': [0.12, 1],
+  'prop-barrel': [0.18, 0], 'prop-barrel-hit': [0.13, 1], 'prop-lantern': [0.16, 0], 'prop-mailbox': [0.16, 0], 'prop-mailbox-hit': [0.13, 1],
+  'prop-bottle': [0.15, 0], 'prop-facejug': [0.2, 0], 'prop-coin-spill': [0.1, 0], 'prop-coin-collect': [0.08, 0], 'haint-release': [0.16, 0],
+  'hit-wood': [0.1, 1], 'hit-metal': [0.1, 1], 'amb-night': [0.035, 0, 'loop'], 'amb-wind': [0.028, 0, 'loop'], 'amb-fire': [0.07, 0, 'loop'],
+  'train-whistle': [0.1, 0], 'whippoorwill': [0.08, 0], 'door-creak': [0.07, 0], 'howl-distant': [0.09, 0], 'sign-creak': [0.05, 0],
 };
 const NOTE_RATES = [1, 1.189, 1.335, 1.498];   // the notes Scratch throws walk up the blues scale
 const SFXF = { bufs: {}, last: {}, loaded: 0, extra: 0, missing: [], done: false, plays: {} };
@@ -3633,7 +3643,7 @@ function F(name, pos, vol = 1, o = {}) {      // play an ElevenLabs effect; fals
   const b = list[i], t = actx.currentTime;
   const rate = (o.rate || 1) * (o.world ? A.rate : 1) * (o.jit ? 1 + (Math.random() * 2 - 1) * o.jit : 1);   // world sounds drag in slow blues
   const src = actx.createBufferSource(); src.buffer = b.buf; src.playbackRate.value = rate;
-  src.connect(out(pos, vol * b.gain));
+  src.connect(out(pos, vol * b.gain, o.roll));
   let when = t, off = 0;
   if (o.at != null) { const lead = b.peakT / rate; if (o.at >= lead) when = t + (o.at - lead); else off = (lead - o.at) * rate; }   // its loudest moment lands o.at seconds from now
   src.start(when, off);
@@ -3702,6 +3712,44 @@ const SFXMAP = {                  // built-in sound -> ElevenLabs file (return t
   ignite: pos => F('burn-up', pos, 1, { jit: 0.06, world: true }),
   register: () => F('register', null, 1),
 };
+// the props, nickels and haints: built-in sounds for when their files aren't there yet
+Object.assign(SYN, {
+  propBreak(kind, pos) {           // clay, glass, wood, tin or cloth: a crunch shaped by what it's made of
+    if (!actx) return; const t = actx.currentTime, R = A.rate, d = out(pos, 1), m = (PROP_DEFS[kind] || {}).mat;
+    if (m === 'glass') { noise(d, t, 0.3 / R, { filter: 'highpass', freq: 3200 * R, gain: 0.45 }); for (let i = 0; i < 7; i++) tone(d, t + (i * 0.022 + Math.random() * 0.03) / R, 0.14, (2600 + Math.random() * 3400) * R, { gain: 0.06 }); }
+    else if (m === 'clay') { noise(d, t, 0.2 / R, { filter: 'bandpass', freq: 1700 * R, q: 1.1, gain: 0.7 }); tone(d, t, 0.08 / R, 380 * R, { to: 160 * R, gain: 0.35 }); for (let i = 0; i < 4; i++) noise(d, t + (0.05 + i * 0.04) / R, 0.04, { filter: 'bandpass', freq: (2400 + Math.random() * 1500) * R, gain: 0.2 }); }
+    else if (m === 'tin') { for (const [f, g] of [[520, 0.3], [1310, 0.18], [2870, 0.08]]) tone(d, t, 0.5 / R, f * R, { gain: g }); noise(d, t, 0.12 / R, { filter: 'bandpass', freq: 2200 * R, gain: 0.4 }); }
+    else if (m === 'cloth' || m === 'husk') { noise(d, t, 0.22 / R, { filter: 'lowpass', freq: 900 * R, gain: 0.8 }); noise(d, t + 0.03, 0.4 / R, { filter: 'highpass', freq: 3000 * R, gain: 0.12 }); }
+    else { noise(d, t, 0.18 / R, { filter: 'bandpass', freq: 850 * R, q: 0.9, gain: 0.8 }); tone(d, t, 0.12 / R, 120 * R, { to: 60 * R, gain: 0.6 }); for (let i = 0; i < 3; i++) noise(d, t + (0.06 + i * 0.05) / R, 0.05, { filter: 'bandpass', freq: 1400 * R, gain: 0.25 }); }
+  },
+  propHit(kind, pos) {
+    if (!actx) return; const t = actx.currentTime, R = A.rate, d = out(pos, 0.8);
+    if ((PROP_DEFS[kind] || {}).mat === 'tin') { tone(d, t, 0.3 / R, 760 * R, { gain: 0.25 }); tone(d, t, 0.2 / R, 1930 * R, { gain: 0.1 }); }
+    else { noise(d, t, 0.09 / R, { filter: 'bandpass', freq: 900 * R, gain: 0.7 }); tone(d, t, 0.08 / R, 150 * R, { to: 80 * R, gain: 0.4 }); }
+  },
+  coinSpill(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.7); for (let i = 0; i < 6; i++) tone(d, t + i * 0.05 + Math.random() * 0.04, 0.12, 3000 + Math.random() * 1600, { gain: 0.07 }); },
+  coinCollect() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.6); tone(d, t, 0.12, 1760, { gain: 0.1 }); tone(d, t + 0.07, 0.2, 2637, { gain: 0.09 }); },
+  haint(pos) { if (!actx) return; const t = actx.currentTime, R = A.rate, d = out(pos, 0.9); noise(d, t, 1.2 / R, { filter: 'bandpass', freq: 500 * R, to: 2400 * R, q: 2, gain: 0.35, peakAt: 0.4 }); tone(d, t + 0.1, 1.1 / R, 420 * R, { to: 640 * R, type: 'triangle', gain: 0.08, peakAt: 0.5 }); },
+  haintGone(pos) { if (!actx) return; const t = actx.currentTime, d = out(pos, 0.8); noise(d, t, 0.5, { filter: 'bandpass', freq: 2600, to: 400, q: 1.5, gain: 0.35 }); },
+  chill() { if (!actx) return; const t = actx.currentTime, d = out(null, 0.8); tone(d, t, 1.0, 300, { to: 190, type: 'triangle', gain: 0.12, peakAt: 0.3 }); noise(d, t, 0.9, { filter: 'bandpass', freq: 1200, to: 300, gain: 0.25, peakAt: 0.2 }); },
+  sceneHit(kind, pos) {
+    if (!actx) return; const t = actx.currentTime, R = A.rate, d = out(pos, 0.8);
+    if (kind === 'metal') { tone(d, t, 0.25 / R, 1850 * R, { gain: 0.14 }); tone(d, t, 0.18 / R, 4470 * R, { gain: 0.06 }); noise(d, t, 0.03, { filter: 'highpass', freq: 3000, gain: 0.25 }); }
+    else { noise(d, t, 0.07 / R, { filter: 'bandpass', freq: 750 * R, q: 1.4, gain: 0.7 }); tone(d, t, 0.06 / R, 210 * R, { to: 120 * R, gain: 0.35 }); }
+  },
+});
+Object.assign(SFXMAP, {
+  propBreak: (kind, pos) => F(PROP_DEFS[kind].snd, pos, 1, { jit: 0.05, world: true }),
+  propHit: (kind, pos) => { const n = PROP_DEFS[kind].hitSnd; return n ? F(n, pos, 1, { jit: 0.06, world: true }) : F('hit-wood', pos, 0.8, { jit: 0.08, world: true }); },
+  coinSpill: pos => F('prop-coin-spill', pos, 1, { jit: 0.05 }),
+  coinCollect: () => F('prop-coin-collect', null, 1, { jit: 0.04 }),
+  haint: pos => F('haint-release', pos, 1, { jit: 0.04, world: true }),
+  haintGone: pos => F('vanish', pos, 0.8, { rate: 1.25, world: true }),
+  chill: () => F('haint-release', null, 0.9, { rate: 0.72 }),
+  sceneHit: (kind, pos) => F(kind === 'metal' ? 'hit-metal' : 'hit-wood', pos, 1, { jit: 0.08, world: true }),
+});
+const SFX_ALIAS = { 'coin-spill': 'prop-coin-spill', 'coin-collect': 'prop-coin-collect' };   // the names on the flow's nodes, as well as the ones in the repo
+const SFX_ALIAS_OF = {}; for (const [a, b] of Object.entries(SFX_ALIAS)) (SFX_ALIAS_OF[b] = SFX_ALIAS_OF[b] || []).push(a);
 const sfx = {};                   // what the game calls: the file if you've added one, the built-in sound if not
 for (const k of Object.keys(SYN)) sfx[k] = (...a) => { if (!actx) return; const m = SFXMAP[k]; if (!(m && m(...a))) SYN[k](...a); };
 
@@ -3739,10 +3787,12 @@ function sortAudioFiles(listing) {
     if (!AUDIO_EXT.test(file)) continue;                     // the placeholder that made the folder, a readme …
     let s = file.replace(AUDIO_EXT, '').toLowerCase().trim(), kind = dir;
     const pm = s.match(/^(sfx|voice)[\s_.-]*(.+)$/); if (pm) { kind = pm[1]; s = pm[2]; }   // 'sfx_fumble', 'voicenine' (even in the other folder)
+    if (kind === 'sfx' && SFX_ALIAS[s]) s = SFX_ALIAS[s];
     let base = sets[kind].has(s) ? s : null, take = 1;
     if (!base) {                                             // another take: 'fumble-2', 'fumble2', 'fumble (1)'
       const tm = s.match(/^(.*?)[\s_.-]*(\()?(\d+)\)?$/);
-      if (tm && sets[kind].has(tm[1])) { base = tm[1]; take = +tm[3] + (tm[2] ? 1 : 0); }
+      const tb = tm && (kind === 'sfx' && SFX_ALIAS[tm[1]] || tm[1]);
+      if (tm && sets[kind].has(tb)) { base = tb; take = +tm[3] + (tm[2] ? 1 : 0); }
     }
     if (!base) {                                             // something tacked on the end: 'fumble_take3'
       for (const n of names[kind]) if (s.startsWith(n) && /^[\s_.(-]/.test(s.slice(n.length)) && (!base || n.length > base.length)) base = n;
@@ -3766,7 +3816,10 @@ const toFront = (arr, x) => { const i = arr.indexOf(x); if (i > 0) { arr.splice(
 async function* probeFiles(dir, name, more) {
   const S = probe[dir], url = s => `audio/${dir}/${encodeURIComponent(s)}.mp3`;
   let pre = null, b = null;
-  for (const p of (S.hits || S.misses < 6 ? S.pre.slice() : [''])) { b = await fetchAudio(url(p + name)); if (b) { pre = p; break; } }
+  for (const nm of [name, ...(dir === 'sfx' && SFX_ALIAS_OF[name] || [])]) {     // and the other name it might have
+    for (const p of (S.hits || S.misses < 6 ? S.pre.slice() : [''])) { b = await fetchAudio(url(p + nm)); if (b) { pre = p; name = nm; break; } }
+    if (b) break;
+  }
   if (!b) { S.misses++; return; }
   S.hits++; toFront(S.pre, pre); yield b;
   if (!more) return;
@@ -3998,7 +4051,7 @@ const sound = { bufs: {}, info: {}, voices: [], key: null, resume: {}, lastT: 0,
 async function loadTracks() {
   if (sound.loading) return; sound.loading = true;
   for (const [name, T] of Object.entries(TRACKS)) {
-    for (const url of T.urls) {
+    for (const url of [...T.urls, ...T.urls.map(u => u.replace(/\/(\w)([^/]*)$/, (m, a, b) => '/' + a.toUpperCase() + b))]) {   // Juke.mp3 as well as juke.mp3
       try {
         const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) continue;
         const buf = await actx.decodeAudioData(await r.arrayBuffer());
@@ -4379,6 +4432,7 @@ function fireGold(origin, dir, shot) {     // hitscan: kills everything along th
     damageMonster(m, 9999, goldP, goldDir, { head: headHit, gold: true, shot, impulse: 3 });
     n++;
   }
+  propsAlong(goldO, goldEnd, goldDir);
   goldBeam(goldO, goldEnd); sfx.gold(goldO);
   game.goldKills += n;
   if (n > 0) { goldFirst.y += 0.35; popup(n > 1 ? `SILVER x${n}!` : 'SILVER!', goldFirst, PAL.silver, 1.35); say(n >= 3 ? 'massacre' : 'silver'); }
@@ -4415,7 +4469,11 @@ function updateThrown(dt) {
         const th = segHitTargets(g.prev, pos, 0.07);
         if (th) { V2.copy(g.prev).lerp(pos, th.s); hitTarget(th.tg, V2, true); g.vel.multiplyScalar(-0.25); g.vel.y = 2; g.state = 'spent'; g.age = 0; g.clattered = false; continue; }
       }
-      const hit = segHitMonster(g.prev, pos, 0.07, g.hitSet || null);
+      const hit = segHitMonster(g.prev, pos, 0.07, g.hitSet || null), wh = segHitWorld(g.prev, pos, null, 0.06);
+      if (wh && (!hit || wh.s < hit.s)) {             // thrown at a crate: it counts double
+        V2.copy(g.prev).lerp(pos, wh.s); hitWorld(wh, V2, g.vel, 2);
+        g.vel.multiplyScalar(-0.25); g.vel.y = 2; g.state = 'spent'; g.age = 0; g.clattered = false; continue;
+      }
       if (hit) {
         V2.copy(g.prev).lerp(pos, hit.s);
         damageMonster(hit.m, 3.2 * stat.dmgMult(), V2, g.vel, { head: hit.head, thrown: true, impulse: 2.0, shot: g.shot });
@@ -4659,6 +4717,1043 @@ function updateOverlay(dt, t) {
   overlay.visible = film > 0 || s > 0.01 || game.hurtFx > 0.01 || low > 0;
 }
 
+// ---------------------------------------------------------------- THE CROSSROADS DRESSED: props to shoot for nickels, and the night around them
+// Breakable props (mixed reality and VR): models/props/<name>.glb. Scenery (VR and desktop only: in mixed reality your room is the
+// scenery): models/scenery/<name>.glb. Each model is scaled to the size below, stood on the floor and centred, and should face +Z;
+// until its file is there, a stand-in built here takes its place. Props come back fresh every wave, like the pots in Hades.
+const PROP_DEFS = {   // fit: [y = height | x = width | xz = longest side | max = longest anything, metres] · hits to break · pay: odds of nickels
+  jug:     { fit: ['y', 0.35],   hits: 1, pay: 1 / 5, nick: [1, 2],  snd: 'prop-jug',     mat: 'clay',  pal: [0xd8ccae, 0x5a3a22, 0xb8a888] },
+  jar:     { fit: ['y', 0.20],   hits: 1, pay: 1 / 3, nick: [2, 3],  snd: 'prop-jar',     mat: 'glass', glass: 0.5, glassModel: 0.85, pal: [0xa8d8d0, 0xd0ebe6, 0x8a8f94, 0xb8743a] },
+  gourd:   { fit: ['max', 0.40], hits: 1, pay: 1 / 6, nick: [1, 2],  snd: 'prop-gourd',   mat: 'husk',  pal: [0xb89060, 0x8a6a40, 0xd0b080] },
+  sack:    { fit: ['y', 0.70],   hits: 1, pay: 1 / 5, nick: [1, 3],  snd: 'prop-sack',    mat: 'cloth', pal: [0xa88a5e, 0x8a6e48, 0xefe6cf] },
+  crate:   { fit: ['xz', 0.50],  hits: 2, pay: 1 / 4, nick: [2, 3],  snd: 'prop-crate',   hitSnd: 'prop-crate-hit',   mat: 'wood', pal: [0x8f7f68, 0x6b5a46, 0xa0907a] },
+  barrel:  { fit: ['y', 0.90],   hits: 2, pay: 1 / 3, nick: [2, 4],  snd: 'prop-barrel',  hitSnd: 'prop-barrel-hit',  mat: 'wood', pal: [0x5e3d24, 0x4a2e1a, 0x2e2a28] },
+  lantern: { fit: ['y', 0.35],   hits: 1, pay: 1 / 6, nick: [1, 2],  snd: 'prop-lantern', mat: 'tin',   lamp: true, pal: [0x8a3a2a, 0xa8a49a, 0xe0ece8] },
+  mailbox: { fit: ['y', 1.20],   hits: 3, pay: 1 / 2, nick: [2, 4],  snd: 'prop-mailbox', hitSnd: 'prop-mailbox-hit', mat: 'tin', pal: [0x8fc4bc, 0x7a4a32, 0x6b5a46] },
+  bottle:  { fit: ['y', 0.25],   hits: 1, pay: 1 / 8, nick: [1, 2],  snd: 'prop-bottle',  mat: 'glass', glass: 0.78, glassModel: 0.85, glint: 0x0b1a3a, haint: 0.25, pad: 0.04, pal: [0x2448b8, 0x3a5ad0, 0x1a2a80] },
+  facejug: { fit: ['y', 0.30],   hits: 1, pay: 1,     nick: [8, 12], snd: 'prop-facejug', mat: 'clay',  pad: 0.035, pal: [0x6a4424, 0xe8e2d0, 0x4a2e18] },
+  bottletree: { fit: ['y', 2.2], fixed: true, mat: 'wood', pal: [0x6e685e, 0x5a544c] },     // doesn't break: it holds the bottles
+};
+const SCENE_DEFS = {  // hit: what a stray bullet sounds like on it (a round stops on the model's own surface, so it can't shield a prop it doesn't cover)
+  signpost:   { fit: ['y', 2.6],  hit: 'wood' },
+  fence:      { fit: ['xz', 3.0], hit: 'wood', long: true },
+  pump:       { fit: ['y', 1.5],  hit: 'metal' },
+  burnbarrel: { fit: ['y', 0.9],  hit: 'metal' },
+  sign:       { fit: ['y', 2.0],  hit: 'wood' },
+  truck:      { fit: ['xz', 4.5], hit: 'metal' },
+  corn:       { fit: ['y', 2.2] },
+  oak:        { fit: ['y', 9.0],  hit: 'wood' },
+  cypress:    { fit: ['y', 7.0],  hit: 'wood' },
+  track:      { fit: ['xz', 4.0], long: true },
+  crossbuck:  { fit: ['y', 3.2],  hit: 'wood' },
+  house:      { fit: ['x', 6.0],  hit: 'wood', dim: 0.6 },
+  church:     { fit: ['y', 10.0], far: true },
+};
+const wA = new THREE.Vector3(), wB = new THREE.Vector3(), wC = new THREE.Vector3(), wD = new THREE.Vector3(), wQ = new THREE.Quaternion(), wM = new THREE.Matrix4(), wE = new THREE.Euler();
+const vrWorld = () => isDesktop || xrMode === 'immersive-vr';     // the night crossroads all round you (no passthrough)
+
+// ---- stand-ins: low-poly shapes painted per vertex, a little uneven face by face, like something whittled
+const wp = (geo, hex, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => ({ geo, hex, p, r, s });
+const wLathe = (pts, seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+const wBox = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const wCyl = (rt, rb, h, seg = 10, a0 = 0, al = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, false, a0, al);
+const wSph = (r, ws = 10, hs = 8) => new THREE.SphereGeometry(r, ws, hs);
+const wCone = (r, h, seg = 8) => new THREE.ConeGeometry(r, h, seg);
+const wTorus = (R, r, arc = Math.PI * 2, rs = 5, ts = 14) => new THREE.TorusGeometry(R, r, rs, ts, arc);
+function wStick(a, b, r0, r1, hex, seg = 6) {   // a tapered branch, post or stalk from point a to point b
+  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length(); d.divideScalar(len);
+  const g = new THREE.CylinderGeometry(r1, r0, len, seg); g.translate(0, len / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)); g.translate(a[0], a[1], a[2]);
+  return wp(g, hex);
+}
+function wBoard(len, h, th, point) {   // a flat board along +x, cut to a point at its far end
+  const s = new THREE.Shape(); s.moveTo(0, -h / 2); s.lineTo(len - point, -h / 2); s.lineTo(len, 0); s.lineTo(len - point, h / 2); s.lineTo(0, h / 2); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false }); g.translate(0, 0, -th / 2); return g;
+}
+function wBake(parts, seed = 1) {
+  const R = rng(seed), pos = [], nor = [], col = [], c = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
+  for (const pt of parts) {
+    const g = pt.geo.index ? pt.geo.toNonIndexed() : pt.geo.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    m.compose(v.fromArray(pt.p), q.setFromEuler(e.set(pt.r[0], pt.r[1], pt.r[2])), s.fromArray(pt.s)); g.applyMatrix4(m);
+    c.setHex(pt.hex);
+    const A = g.attributes.position.array, N = g.attributes.normal.array;
+    for (let i = 0; i + 8 < A.length; i += 9) {
+      const k = 0.85 + R() * 0.25;
+      for (let j = 0; j < 9; j++) { pos.push(A[i + j]); nor.push(N[i + j]); }
+      for (let j = 0; j < 3; j++) col.push(c.r * k, c.g * k, c.b * k);
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return out;
+}
+const wMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const wMatNight = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xc4c4c4 });      // scenery: a shade darker than the props you shoot
+const wGlassMats = {};
+const wGlassMat = op => wGlassMats[op] || (wGlassMats[op] = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: op, depthWrite: false, emissive: 0x05080c }));
+const wGlow = new THREE.MeshBasicMaterial({ vertexColors: true });                                  // a lit window, coals through a barrel's holes
+const wFar = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0x2c3038, fog: false });     // the church on the horizon: a silhouette
+
+const WSTAND = {
+  // ---- props
+  jug: () => [
+    wp(wLathe([[0, 0], [0.095, 0], [0.116, 0.03], [0.128, 0.09], [0.126, 0.15], [0.118, 0.185]]), 0xd9cdb0),
+    wp(wLathe([[0.118, 0.185], [0.1, 0.23], [0.066, 0.265], [0.036, 0.285], [0.034, 0.312], [0.041, 0.318], [0.03, 0.324], [0, 0.324]]), 0x5b3a20),
+    wp(wTorus(0.036, 0.01, Math.PI, 5, 10), 0x5b3a20, [0.06, 0.245, 0], [0, 0, -Math.PI / 2]),        // loop handle
+    wp(wCyl(0.021, 0.025, 0.05, 8), 0xc9a860, [0, 0.338, 0], [0.12, 0, 0.1]),                           // corncob stopper
+  ],
+  jar: () => ({
+    solid: [
+      wp(wCyl(0.055, 0.057, 0.055, 12), 0xb8743a, [0, 0.032, 0]),                     // the coins, through the glass
+      wp(wCyl(0.061, 0.061, 0.028, 14), 0x8a8f94, [0, 0.187, 0]), wp(wCyl(0.058, 0.061, 0.012, 14), 0x6e7378, [0, 0.168, 0]),
+    ],
+    glass: [wp(wLathe([[0, 0.004], [0.062, 0.004], [0.066, 0.016], [0.066, 0.148], [0.058, 0.165], [0.055, 0.174], [0, 0.174]], 16), 0xa8d8d0)],
+  }),
+  gourd: () => {
+    const neck = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0.15, 0], [0.01, 0.23, 0], [0.035, 0.3, 0], [0.02, 0.36, 0], [-0.015, 0.385, 0]].map(a => new THREE.Vector3(...a))), 10, 0.02, 6);
+    return [
+      wp(wSph(0.1, 12, 9), 0xb89060, [0, 0.092, 0], [0, 0, 0], [1, 0.9, 1]), wp(neck, 0xa07a4a),
+      wp(wSph(0.035, 8, 6), 0x3a2a18, [0, 0.1, 0.075], [0, 0, 0], [1, 0.8, 0.35]),                     // where the bowl's cut open
+      wp(wTorus(0.022, 0.004, Math.PI * 2, 4, 10), 0xd0c0a0, [-0.025, 0.395, 0]),                      // a loop of twine
+    ];
+  },
+  sack: () => [
+    wp(wLathe([[0, 0], [0.17, 0], [0.22, 0.04], [0.245, 0.17], [0.235, 0.35], [0.195, 0.5], [0.11, 0.585], [0.058, 0.605], [0.072, 0.645], [0.09, 0.69], [0, 0.7]], 11), 0xa88a5e, [0, 0, 0], [0, 0.3, 0], [1.06, 1, 0.94]),
+    wp(wTorus(0.064, 0.014, Math.PI * 2, 5, 12), 0x7a6040, [0, 0.605, 0], [Math.PI / 2, 0, 0]),
+    wp(wCyl(0.06, 0.06, 0.004, 5), 0x5a3d24, [0, 0.29, 0.226], [Math.PI / 2, 0, 0]),                  // a stencilled star, worn to a blot
+  ],
+  crate: () => {
+    const out = [wp(wBox(0.46, 0.34, 0.34), 0x2a2018, [0, 0.18, 0])];          // the dark inside, between the slats
+    for (const y of [0.065, 0.18, 0.295]) for (const s of [-1, 1]) {
+      out.push(wp(wBox(0.5, 0.095, 0.022), y === 0.18 ? 0x958570 : 0x8a7a62, [0, y, s * 0.18]), wp(wBox(0.022, 0.095, 0.36), 0x8f7f68, [s * 0.239, y, 0]));
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) out.push(wp(wBox(0.05, 0.36, 0.05), 0x6b5a46, [sx * 0.228, 0.18, sz * 0.172]));
+    for (const x of [-0.16, 0, 0.16]) out.push(wp(wBox(0.15, 0.024, 0.38), 0x8a7a62, [x, 0.362, 0]));                  // the lid, nailed shut
+    for (const s of [-1, 1]) out.push(wp(wTorus(0.04, 0.008, Math.PI, 4, 8), 0xc0a878, [s * 0.255, 0.27, 0], [0, Math.PI / 2, Math.PI]));   // rope handles
+    return out;
+  },
+  barrel: () => {
+    const out = [wp(wLathe([[0, 0], [0.25, 0], [0.272, 0.02], [0.302, 0.2], [0.314, 0.45], [0.302, 0.7], [0.272, 0.88], [0.25, 0.9], [0, 0.9]], 16), 0x5e3d24)];
+    for (const [y, r] of [[0.08, 0.285], [0.27, 0.306], [0.63, 0.306], [0.82, 0.285]]) out.push(wp(wTorus(r, 0.012, Math.PI * 2, 4, 20), 0x2e2a28, [0, y, 0], [Math.PI / 2, 0, 0]));
+    out.push(wp(wCyl(0.03, 0.03, 0.03, 8), 0x3a2414, [0, 0.45, 0.31], [Math.PI / 2, 0, 0]), wp(wCyl(0.235, 0.235, 0.012, 16), 0x4a2e1a, [0, 0.894, 0]));
+    return out;
+  },
+  lantern: () => {
+    const solid = [
+      wp(wCyl(0.066, 0.07, 0.05, 12), 0x8a3a2a, [0, 0.025, 0]), wp(wCyl(0.058, 0.064, 0.035, 12), 0xa8a49a, [0, 0.067, 0]),
+      wp(wCone(0.074, 0.055, 12), 0x8a3a2a, [0, 0.262, 0]), wp(wCyl(0.02, 0.024, 0.035, 8), 0x6e6a62, [0, 0.302, 0]),
+      wp(wTorus(0.07, 0.0045, Math.PI, 4, 12), 0x6e6a62, [0, 0.27, 0]),                                // the bail it hangs by
+    ];
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; solid.push(wp(wCyl(0.004, 0.004, 0.16, 4), 0x6e6a62, [Math.cos(a) * 0.064, 0.165, Math.sin(a) * 0.064])); }
+    return { solid, glass: [wp(wLathe([[0, 0.085], [0.046, 0.085], [0.059, 0.125], [0.059, 0.19], [0.047, 0.235], [0, 0.235]], 14), 0xe0ece8)], flame: [0, 0.15, 0] };
+  },
+  mailbox: () => [
+    wp(wBox(0.09, 1.0, 0.09), 0x6b5a46, [0, 0.5, -0.04], [0, 0.1, 0.035]), wp(wBox(0.24, 0.05, 0.24), 0x5a4a3a, [0, 1.0, -0.02]),
+    wp(wBox(0.17, 0.1, 0.46), 0x8fc4bc, [0, 1.075, 0]),
+    wp(wCyl(0.085, 0.085, 0.46, 12, Math.PI / 2, Math.PI), 0x8fc4bc, [0, 1.125, 0], [Math.PI / 2, 0, 0]),   // the rounded top
+    wp(wBox(0.175, 0.19, 0.012), 0x7fb0a8, [0, 1.12, 0.234]),                                         // its door
+    wp(wBox(0.012, 0.16, 0.02), 0x5a4a3a, [0.092, 1.19, -0.1]), wp(wBox(0.01, 0.055, 0.075), 0x9c2a2a, [0.094, 1.245, -0.065]),   // the flag, up
+    wp(wBox(0.004, 0.03, 0.06), 0x7a4a32, [-0.087, 1.06, 0.12]), wp(wBox(0.004, 0.05, 0.04), 0x7a4a32, [0.087, 1.09, 0.05]),       // rust
+  ],
+  bottle: () => ({ glass: [wp(wLathe([[0, 0], [0.033, 0], [0.036, 0.01], [0.036, 0.15], [0.03, 0.172], [0.014, 0.19], [0.012, 0.236], [0.016, 0.24], [0.014, 0.25], [0, 0.25]], 12), 0x2448b8)] }),
+  facejug: () => {
+    const brown = 0x6a4424, clay = 0xeae4d2, out = [wp(wLathe([[0, 0], [0.09, 0], [0.11, 0.03], [0.122, 0.1], [0.119, 0.16], [0.1, 0.2], [0.06, 0.236], [0.032, 0.25], [0.03, 0.284], [0.037, 0.291], [0, 0.295]], 16), brown)];
+    for (const s of [-1, 1]) out.push(wp(wSph(0.022, 10, 8), clay, [s * 0.04, 0.158, 0.103], [0, 0, 0], [1, 0.85, 0.6]), wp(wSph(0.008, 6, 5), 0x1b1410, [s * 0.04, 0.156, 0.117]));
+    out.push(wp(wBox(0.115, 0.02, 0.022), 0x553519, [0, 0.183, 0.106], [0.2, 0, 0]));                 // a heavy brow
+    out.push(wp(wCone(0.017, 0.045, 6), 0x7a5030, [0, 0.128, 0.122], [Math.PI / 2, 0, 0]));          // the nose
+    out.push(wp(wBox(0.072, 0.024, 0.014), 0x2a1a10, [0, 0.092, 0.117]));
+    for (let i = 0; i < 5; i++) out.push(wp(wBox(0.01, 0.016, 0.008), clay, [-0.026 + i * 0.013, 0.093, 0.124]));   // white clay teeth
+    out.push(wp(wTorus(0.03, 0.009, Math.PI, 5, 8), brown, [0.03, 0.272, 0], [0, 0, -Math.PI / 2]));
+    return out;
+  },
+  bottletree: () => {
+    const g = 0x6e685e, solid = [wp(wCone(0.13, 0.18, 7), 0x5e5850, [0, 0.09, 0]), wp(wCyl(0.042, 0.072, 2.08, 7), g, [0, 1.04, 0]), wp(wCone(0.042, 0.12, 7), g, [0, 2.14, 0])], tips = [];
+    for (let i = 0; i < 10; i++) {               // stubby branches trimmed to points, angled up and out: a bottle goes on every tip
+      const a = i * 2.39996 + 0.3, y = 0.6 + i * 0.145, len = 0.27 - i * 0.008, up = 0.75;
+      const b = [Math.cos(a) * 0.03, y, Math.sin(a) * 0.03], e = [b[0] + Math.cos(a) * Math.cos(up) * len, b[1] + Math.sin(up) * len, b[2] + Math.sin(a) * Math.cos(up) * len];
+      solid.push(wStick(b, e, 0.02, 0.011, g, 5)); tips.push(e);
+    }
+    return { solid, tips };
+  },
+  // ---- scenery
+  signpost: () => {
+    const grey = 0x6e685e, solid = [wp(wBox(0.11, 2.5, 0.11), grey, [0, 1.25, 0], [0.02, 0, -0.03]), wp(wCone(0.09, 0.12, 4), grey, [0, 2.56, 0], [0, Math.PI / 4, 0])], words = [];
+    [[Math.PI / 2, 2.28, 'CHURCH  1 MI'], [0, 2.05, 'TOWN  9 MI'], [-Math.PI / 2, 1.82, 'DEPOT  2 MI'], [Math.PI, 1.59, 'JUKE JOINT']].forEach(([yaw, y, text], i) => {
+      const yw = yaw + (i - 1.5) * 0.06, rz = (i % 2 ? -1 : 1) * 0.03, g = wBoard(0.92, 0.17, 0.03, 0.14); g.translate(0.045, 0, 0);
+      solid.push(wp(g, 0x4a3a2c, [0, y, 0], [0, yw, rz]));
+      const ax = Math.cos(yw), az = -Math.sin(yw), nx = Math.sin(yw), nz = Math.cos(yw), cx = ax * 0.44, cz = az * 0.44;
+      words.push({ text, p: [cx + nx * 0.018, y, cz + nz * 0.018], r: [0, yw, rz], w: 0.66 }, { text, p: [cx - nx * 0.018, y, cz - nz * 0.018], r: [0, yw + Math.PI, -rz], w: 0.66 });
+    });
+    return { solid, words, ink: '#e8dcc0' };
+  },
+  fence: () => {
+    const out = [], R = rng(31), greys = [0x7e786e, 0x8a847a, 0x6e6860];
+    for (const x of [-1.5, 0, 1.5]) out.push(wp(wBox(0.11, 1.24, 0.11), 0x726c62, [x, 0.62, 0], [0, R() * 0.6, (R() - 0.5) * 0.06]));
+    for (const [x0, x1] of [[-1.5, 0], [0, 1.5]]) [0.32, 0.66, 1.0].forEach((y, k) => {      // split rails zigzagging post to post, one of them sagging
+      const zz = (k % 2 ? 1 : -1) * 0.07 * (x0 < 0 ? 1 : -1), sag = k === 1 && x0 === 0 ? 0.08 : 0;
+      out.push(wp(wBox(1.62, 0.07, 0.085), greys[(k + (x0 < 0 ? 0 : 1)) % 3], [(x0 + x1) / 2, y - sag / 2, zz], [0, zz * 1.2, sag]));
+    });
+    return { solid: out, posts: [[-1.5, 1.24, 0], [0, 1.24, 0], [1.5, 1.24, 0]] };
+  },
+  pump: () => {
+    const green = 0x3e5a46, rust = 0x6a3a24;
+    return { solid: [
+      wp(wBox(0.75, 0.12, 0.75), 0x5a4632, [0, 0.06, 0]), wp(wBox(0.75, 0.012, 0.02), 0x3a2c20, [0, 0.121, 0.12]), wp(wBox(0.75, 0.012, 0.02), 0x3a2c20, [0, 0.121, -0.13]),
+      wp(wCyl(0.07, 0.085, 0.95, 10), green, [0, 0.595, 0]), wp(wCyl(0.09, 0.09, 0.05, 10), green, [0, 0.145, 0]),
+      wp(wCyl(0.055, 0.075, 0.09, 10), green, [0, 1.115, 0]), wp(wSph(0.045, 8, 6), green, [0, 1.19, 0]),
+      wp(wCyl(0.025, 0.028, 0.26, 8), green, [0, 0.86, 0.15], [Math.PI / 2 + 0.25, 0, 0]),                // the spout
+      wp(wBox(0.035, 0.035, 0.66), green, [0, 1.25, -0.3], [-0.5, 0, 0]), wp(wBox(0.05, 0.08, 0.05), green, [0, 1.16, -0.04]),   // the handle
+      wp(wBox(0.06, 0.12, 0.004), rust, [0.05, 0.55, 0.075], [0, 0.6, 0]), wp(wBox(0.05, 0.08, 0.004), rust, [-0.06, 0.8, 0.065], [0, -0.7, 0]),
+    ], hooks: [[0.115, 1.02, 0], [-0.115, 1.02, 0]] };
+  },
+  burnbarrel: () => {
+    const solid = [wp(wCyl(0.29, 0.29, 0.88, 16), 0x5a3020, [0, 0.44, 0]), wp(wCyl(0.292, 0.292, 0.16, 16), 0x241a16, [0, 0.8, 0])];
+    for (const y of [0.02, 0.3, 0.6, 0.87]) solid.push(wp(wTorus(0.294, 0.012, Math.PI * 2, 4, 20), 0x3a2418, [0, y, 0], [Math.PI / 2, 0, 0]));
+    const glow = [wp(wCyl(0.27, 0.27, 0.02, 14), 0xff7a28, [0, 0.83, 0])];                         // the coals, and the punched holes they show through
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; glow.push(wp(wSph(0.022, 6, 4), 0xff8a30, [Math.sin(a) * 0.287, 0.13, Math.cos(a) * 0.287])); }
+    return { solid, glow, fire: [0, 0.9, 0] };
+  },
+  sign: () => {
+    const g = wBoard(1.3, 0.27, 0.035, 0.2); g.rotateY(Math.PI); g.translate(0.14, 0, 0);          // points down the road (-x)
+    return { solid: [wp(wBox(0.09, 1.95, 0.09), 0x6b5a46, [0, 0.975, -0.05], [0, 0, 0.04]), wp(g, 0xd8ccae, [0, 1.72, 0])],
+      words: [{ text: 'JUKE JOINT', p: [-0.45, 1.72, 0.02], r: [0, 0, 0], w: 0.86 }], ink: '#5a1c18' };
+  },
+  truck: () => {
+    const paint = 0x6a2e26, dark = 0x1e1a18, rust = 0x7a4a32, glass = 0x22292c, out = [];
+    out.push(wp(wBox(1.6, 1.0, 1.2), paint, [0, 1.35, 0.15]), wp(wBox(1.5, 0.1, 1.1), 0x5e2822, [0, 1.9, 0.15]), wp(wBox(1.34, 0.5, 0.03), glass, [0, 1.62, 0.76], [-0.2, 0, 0]));
+    out.push(wp(wBox(1.08, 0.58, 1.3), paint, [0, 1.12, 1.4]), wp(wBox(0.9, 0.66, 0.06), dark, [0, 1.08, 2.06]));
+    out.push(wp(wBox(1.74, 0.12, 0.12), dark, [0, 0.62, 2.12]), wp(wBox(1.74, 0.12, 0.12), dark, [0, 0.62, -2.3]));
+    for (const s of [-1, 1]) {
+      out.push(wp(wBox(0.03, 0.45, 0.7), glass, [s * 0.802, 1.6, 0.2]), wp(wSph(0.12, 10, 8), 0xd8ccae, [s * 0.52, 1.42, 1.98], [0, 0, 0], [1, 1, 0.6]));
+      for (const z of [1.45, -1.5]) {
+        const flat = s > 0 && z < 0;
+        out.push(wp(wCyl(0.44, 0.44, 0.4, 12, 0, Math.PI), paint, [s * 0.76, 0.72, z], [0, 0, Math.PI / 2]));                       // round fenders
+        out.push(wp(wCyl(0.38, 0.38, 0.24, 14), dark, [s * 0.8, flat ? 0.32 : 0.38, z], [0, 0, Math.PI / 2], [1, 1, flat ? 1.12 : 1]));   // one tyre flat
+      }
+      out.push(wp(wBox(0.26, 0.05, 1.5), dark, [s * 0.88, 0.48, 0.25]), wp(wBox(0.06, 0.5, 1.8), paint, [s * 0.75, 1.12, -1.4]));
+    }
+    out.push(wp(wBox(1.5, 0.08, 1.8), 0x3a2a20, [0, 0.86, -1.4]), wp(wBox(1.5, 0.5, 0.06), paint, [0, 1.12, -2.28]), wp(wBox(1.5, 0.5, 0.06), paint, [0, 1.12, -0.52]));
+    out.push(wp(wBox(0.01, 0.3, 0.5), rust, [0.785, 1.15, -1.1]), wp(wBox(0.4, 0.01, 0.2), rust, [0.3, 1.415, 1.4]), wp(wBox(0.01, 0.4, 0.3), rust, [-0.805, 1.3, 0.3]));
+    return out;
+  },
+  corn: () => {
+    const R = rng(77), out = [];
+    for (let i = 0; i < 7; i++) {
+      const a = R() * Math.PI * 2, r = R() * 0.32, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 1.5 + R() * 0.7, broken = R() < 0.25;
+      const lx = (R() - 0.5) * 0.3, lz = (R() - 0.5) * 0.3, top = [x + lx, broken ? h * 0.6 : h, z + lz];
+      out.push(wStick([x, 0, z], top, 0.024, 0.012, R() < 0.5 ? 0x8a6a40 : 0x9a7a4a, 5));
+      if (broken) out.push(wStick(top, [top[0] + (R() - 0.5) * 0.6, top[1] - 0.25, top[2] + (R() - 0.5) * 0.6], 0.012, 0.008, 0x8a6a40, 4));
+      for (let k = 0; k < (broken ? 2 : 4); k++) {
+        const y = 0.5 + k * 0.32 + R() * 0.15; if (y > top[1] - 0.1) break;
+        const f = y / top[1], ya = R() * Math.PI * 2, L = 0.45 + R() * 0.25;
+        out.push(wp(wBox(L, 0.012, 0.07), R() < 0.5 ? 0xa88a58 : 0x7a5a36, [x + lx * f + Math.cos(ya) * L * 0.45, y - L * 0.25, z + lz * f - Math.sin(ya) * L * 0.45], [0, ya, -0.55 - R() * 0.4]));
+      }
+      if (!broken && R() < 0.7) out.push(wp(wCone(0.035, 0.2, 5), 0xc8b088, [x + lx * 0.6 + 0.03, h * 0.62, z + lz * 0.6], [0.4, 0, 0.5]));
+    }
+    return out;
+  },
+  oak: () => {
+    const R = rng(9), bark = 0x4a423c, leaf = [0x223020, 0x2a3626, 0x1c2818], moss = 0x7a8a74;
+    const out = [wp(wCyl(0.42, 0.62, 3.4, 10), bark, [0, 1.7, 0]), wp(wCone(0.9, 0.7, 10), 0x4e463e, [0, 0.35, 0])];
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2 + R() * 0.5, y0 = 2.6 + R() * 0.6, up = 0.35 + R() * 0.35, L = 3.2 + R() * 1.4;
+      const e = [Math.cos(a) * Math.cos(up) * L, y0 + Math.sin(up) * L, Math.sin(a) * Math.cos(up) * L];
+      out.push(wStick([Math.cos(a) * 0.2, y0, Math.sin(a) * 0.2], e, 0.26, 0.14, bark, 7));
+      for (let k = 0; k < 2; k++) out.push(wp(wSph(1.1 + R() * 0.7, 8, 6), leaf[(i + k) % 3], [e[0] * (0.75 + k * 0.3) + (R() - 0.5), e[1] + 0.5 + R() * 0.9 - k * 0.4, e[2] * (0.75 + k * 0.3) + (R() - 0.5)], [R(), R() * 3, R()], [1.3, 0.62, 1.15]));
+      for (let k = 0; k < 3; k++) {          // curtains of Spanish moss, and nothing else, hanging from the boughs
+        const t = 0.45 + k * 0.22, len = 1.0 + R() * 1.3;
+        out.push(wp(wCone(0.13 + R() * 0.08, len, 5), moss, [e[0] * t + (R() - 0.5) * 0.8, y0 + (e[1] - y0) * t + 0.4 - len / 2, e[2] * t + (R() - 0.5) * 0.8], [Math.PI, R() * 3, 0]));
+      }
+    }
+    for (let k = 0; k < 4; k++) { const a = k * 1.7 + R(); out.push(wp(wSph(1.5 + R() * 0.6, 8, 6), leaf[k % 3], [Math.cos(a) * 1.3, 7.0 + R() * 0.8, Math.sin(a) * 1.3], [R(), R() * 3, 0], [1.3, 0.58, 1.2])); }
+    return out;
+  },
+  cypress: () => {
+    const R = rng(12), g = 0x6a655c, out = [wp(wCone(0.52, 1.05, 9), 0x5a554c, [0, 0.52, 0]), wStick([0, 1.2, 0], [0.1, 5.9, 0.05], 0.36, 0.2, g, 8), wStick([0.1, 5.9, 0.05], [0.35, 6.9, -0.1], 0.2, 0.05, g, 6)];
+    for (let i = 0; i < 7; i++) { const a = R() * Math.PI * 2, y = 3.2 + i * 0.42, L = 1.0 + R() * 1.1, up = 0.3 + R() * 0.5; out.push(wStick([0.05, y, 0], [Math.cos(a) * L, y + Math.sin(up) * L, Math.sin(a) * L], 0.07, 0.025, g, 5)); }
+    for (let i = 0; i < 6; i++) { const a = i + R(), r = 1.0 + R() * 0.7; out.push(wp(wCone(0.1, 0.35 + R() * 0.25, 6), 0x5a554c, [Math.cos(a) * r, 0.17, Math.sin(a) * r])); }   // cypress knees
+    return out;
+  },
+  track: () => {
+    const out = [wp(wBox(4.0, 0.12, 2.9), 0x5e5a52, [0, 0.06, 0])];
+    for (let i = 0; i < 7; i++) out.push(wp(wBox(0.22, 0.1, 2.5), 0x3a2e24, [-1.71 + i * 0.57, 0.17, 0]));
+    for (const z of [-0.72, 0.72]) out.push(wp(wBox(4.0, 0.1, 0.07), 0x6a5246, [0, 0.27, z]), wp(wBox(4.0, 0.02, 0.14), 0x4a3a30, [0, 0.225, z]));
+    return out;
+  },
+  crossbuck: () => {
+    const solid = [wp(wBox(0.12, 3.1, 0.12), 0xbcb4a2, [0, 1.55, 0])], words = [];
+    [[Math.PI / 4, 'RAILROAD', 0.08], [-Math.PI / 4, 'CROSSING', 0.112]].forEach(([rz, text, z]) => {
+      solid.push(wp(wBox(1.4, 0.22, 0.03), 0xe8e2d0, [0, 2.78, z], [0, 0, rz]));
+      words.push({ text: text === 'RAILROAD' ? 'RAIL|ROAD' : 'CROSS|ING', p: [0, 2.78, z + 0.017], r: [0, 0, rz], w: 1.25 });
+    });
+    return { solid, words, ink: '#16120e' };
+  },
+  house: () => {
+    const boards = 0x7a6a58, tin = 0x6e4632, solid = [wp(wBox(4.6, 2.8, 9.0), boards, [0, 2.0, -2.5])];
+    for (const x of [-2.1, 2.1]) for (const z of [1.8, -2.5, -6.8]) solid.push(wp(wBox(0.32, 0.6, 0.32), 0x7a3a2a, [x, 0.3, z]));     // brick piers
+    for (const s of [-1, 1]) solid.push(wp(wBox(2.95, 0.08, 9.4), tin, [s * 1.27, 4.16, -2.5], [0, 0, -s * 0.55]));                   // tin roof
+    const gable = new THREE.Shape(); gable.moveTo(-2.3, 0); gable.lineTo(2.3, 0); gable.lineTo(0, 1.5); gable.closePath();
+    for (const z of [1.96, -7.0]) solid.push(wp(new THREE.ExtrudeGeometry(gable, { depth: 0.04, bevelEnabled: false }), boards, [0, 3.4, z]));
+    solid.push(wp(wBox(5.8, 0.12, 1.6), 0x6a5a48, [0, 0.62, 2.8]), wp(wBox(5.9, 0.08, 1.85), tin, [0, 3.12, 2.85], [0.12, 0, 0]));
+    solid.push(wp(wBox(5.7, 0.02, 1.6), 0x9ad0c8, [0, 3.02, 2.8], [0.12, 0, 0]));                     // the porch ceiling, haint blue
+    for (const x of [-2.75, -0.95, 0.95, 2.75]) solid.push(wp(wBox(0.1, 2.35, 0.1), 0x8a7a66, [x, 1.86, 3.5]));
+    for (const [y, z] of [[0.2, 3.95], [0.42, 3.7]]) solid.push(wp(wBox(1.0, 0.1, 0.3), 0x5a4a3a, [-0.95, y, z]));
+    solid.push(wp(wBox(0.9, 1.9, 0.05), 0x3a2a20, [-0.95, 1.6, 2.02]), wp(wBox(0.95, 1.1, 0.04), 0x2a2018, [1.2, 1.9, 2.01]));
+    for (const s of [-1, 1]) solid.push(wp(wBox(0.42, 1.05, 0.04), 0x4a5a50, [1.2 + s * 0.72, 1.9, 2.03], [0, s * 0.35, 0]));          // shutters
+    solid.push(wp(wCyl(0.1, 0.1, 1.5, 8), 0x2a2624, [1.3, 4.6, -5.2]));                              // stovepipe
+    return { solid, glow: [wp(wBox(0.78, 0.92, 0.02), 0xffb45a, [1.2, 1.9, 2.035])], window: [1.2, 1.9, 2.25] };
+  },
+  church: () => {
+    const w = 0xd8d4c8, roof = 0x8a8a8a, far = [wp(wBox(6, 5, 11), w, [0, 2.5, -2.5])];
+    for (const s of [-1, 1]) far.push(wp(wBox(3.6, 0.1, 11.4), roof, [s * 1.5, 6.0, -2.5], [0, 0, -s * 0.62]));
+    const gable = new THREE.Shape(); gable.moveTo(-3, 0); gable.lineTo(3, 0); gable.lineTo(0, 2.1); gable.closePath();
+    for (const z of [2.96, -8.0]) far.push(wp(new THREE.ExtrudeGeometry(gable, { depth: 0.04, bevelEnabled: false }), w, [0, 5, z]));
+    far.push(wp(wBox(2.2, 3.0, 2.2), w, [0, 6.3, 3.0]), wp(wCone(1.6, 2.4, 4), roof, [0, 9.0, 3.0], [0, Math.PI / 4, 0]), wp(wBox(1.4, 2.4, 0.1), 0x3a3028, [0, 1.2, 3.02]));
+    for (const z of [-6, -3, 0]) for (const s of [-1, 1]) far.push(wp(wBox(0.05, 2.0, 0.6), 0x2a2a30, [s * 3.01, 2.8, z]));
+    return { far };
+  },
+};
+
+// ---- templates: the stand-in, or your model once it's loaded, fitted to its size, with the points the game hangs things from
+const TPL = { props: {}, scene: {} }, WMODELS = { props: {}, scene: {} }, WLOADED = [];
+const defOf = (set, kind) => (set === 'props' ? PROP_DEFS : SCENE_DEFS)[kind];
+function tplFor(set, kind) {
+  const T = TPL[set]; if (T[kind]) return T[kind];
+  let t = null;
+  if (WMODELS[set][kind]) { try { t = modelTpl(set, kind, WMODELS[set][kind]); } catch (e) { console.warn(`GUN GEECHEE: couldn't fit ${kind}.glb`, e); } }
+  return (T[kind] = t || standTpl(set, kind));
+}
+function standTpl(set, kind) {
+  const def = defOf(set, kind), raw = WSTAND[kind](), S = Array.isArray(raw) ? { solid: raw } : raw, seed = kind.length * 977 + kind.charCodeAt(0);
+  const parts = [];
+  if (S.solid) parts.push({ geo: wBake(S.solid, seed), mat: set === 'scene' ? wMatNight : wMat });
+  if (S.glass) parts.push({ geo: wBake(S.glass, seed + 1), mat: wGlassMat(def.glass || 0.6) });
+  if (S.glow) parts.push({ geo: wBake(S.glow, seed + 2), mat: wGlow });
+  if (S.far) parts.push({ geo: wBake(S.far, seed + 3), mat: wFar });
+  const tpl = { kind, set, parts, user: false, pal: (def.pal || [0x8a8478]).map(h => new THREE.Color(h)), pts: {}, words: S.words || null, ink: S.ink };
+  for (const k of ['tips', 'hooks', 'posts', 'flame', 'fire', 'window']) if (S[k]) tpl.pts[k] = (Array.isArray(S[k][0]) ? S[k] : [S[k]]).map(a => new THREE.Vector3(...a));
+  return fitTpl(tpl, def);
+}
+function tplBox(tpl, box = new THREE.Box3()) {
+  box.makeEmpty(); for (const pt of tpl.parts) { pt.geo.computeBoundingBox(); box.union(pt.geo.boundingBox); } return box;
+}
+function xformTpl(tpl, m, k = 1) {         // move a template's meshes and its points together
+  for (const pt of tpl.parts) pt.geo.applyMatrix4(m);
+  for (const arr of Object.values(tpl.pts)) for (const v of arr) v.applyMatrix4(m);
+  if (tpl.words) for (const w of tpl.words) { w.p = new THREE.Vector3(...w.p).applyMatrix4(m).toArray(); w.w *= k; }
+}
+function fitTpl(tpl, def) {
+  const box = tplBox(tpl); let size = box.getSize(new THREE.Vector3());
+  if (def.long && size.z > size.x) { xformTpl(tpl, new THREE.Matrix4().makeRotationY(Math.PI / 2)); tplBox(tpl, box); size = box.getSize(size); }   // a fence or a length of track lies along x
+  const [ax, want] = def.fit, have = ax === 'y' ? size.y : ax === 'x' ? size.x : ax === 'xz' ? Math.max(size.x, size.z) : Math.max(size.x, size.y, size.z);
+  const k = want / Math.max(1e-4, have), c = box.getCenter(new THREE.Vector3());
+  xformTpl(tpl, new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)), k);
+  tpl.box = tplBox(tpl); tpl.size = tpl.box.getSize(new THREE.Vector3()); tpl.k = k;
+  for (const pt of tpl.parts) pt.geo.computeBoundingSphere();
+  return tpl;
+}
+function worldMat(m0, def, set) {
+  if (def.far) return new THREE.MeshBasicMaterial({ map: m0.map || null, color: m0.map ? 0x262a33 : 0x30343c, fog: false });   // a silhouette on the horizon
+  const m = m0.clone();
+  if (m.isMeshStandardMaterial) { m.metalness = Math.min(m.metalness, m.metalnessMap ? 0.2 : 0.1); m.roughness = Math.max(m.roughness, 0.55); if (ENV) { m.envMap = ENV; m.envMapIntensity = 0.3; } }
+  if (def.glass) { m.transparent = true; m.opacity = def.glassModel ?? def.glass; m.depthWrite = false; }
+  if (def.glint && m.emissive) m.emissive.setHex(def.glint);                // cobalt glass catching the moon: findable in the dark, never red or amber   // a model's contents are on its surface: only a hint of glass, or they fade
+  if (m.color && set === 'scene') m.color.multiplyScalar(def.dim || 0.72);      // it's the middle of the night out there
+  return m;
+}
+function modelTpl(set, kind, sc) {
+  const def = defOf(set, kind), parts = []; sc.updateMatrixWorld(true);
+  sc.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld);
+    for (const a of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(a)) geo.deleteAttribute(a);   // no rig, no morphs
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const mats = [].concat(o.material).map(m => worldMat(m, def, set));
+    parts.push({ geo, mat: mats.length > 1 && geo.groups.length ? mats : mats[0] });
+  });
+  if (!parts.length) return null;
+  const tpl = fitTpl({ kind, set, parts, user: true, pts: {}, words: null }, def);
+  tpl.pal = texPalette(tpl) || (def.pal || [0x8a8478]).map(h => new THREE.Color(h));
+  const H = tpl.size.y;                       // where to hang things on your model: worked out from its shape
+  if (kind === 'bottletree') tpl.pts.tips = findTips(tpl);
+  if (kind === 'pump') tpl.pts.hooks = findPumpHooks(tpl);
+  if (kind === 'fence') tpl.pts.posts = [tpl.box.min.x + 0.06, 0, tpl.box.max.x - 0.06].map(x => postTop(tpl, x));
+  if (kind === 'lantern') tpl.pts.flame = [new THREE.Vector3(0, H * 0.36, 0)];     // a bail lantern's glass sits low: the handle's a third of its height
+  if (kind === 'burnbarrel') tpl.pts.fire = [new THREE.Vector3(0, H, 0)];
+  if (kind === 'house') tpl.pts.window = [new THREE.Vector3(tpl.size.x * 0.18, H * 0.38, tpl.box.max.z + 0.3)];
+  if (kind === 'sign') signWords(tpl);
+  if (kind === 'crossbuck') crossbuckWords(tpl);
+  return tpl;
+}
+function tplVerts(tpl, max = 40000) {        // every vertex of a template (thinned out on a big model), with where it sits on the texture
+  const out = [];
+  tpl.parts.forEach((pt, pi) => {
+    const A = pt.geo.attributes.position, U = pt.geo.attributes.uv, step = Math.max(1, Math.ceil(A.count / max));
+    for (let i = 0; i < A.count; i += step) { const v = new THREE.Vector3(A.getX(i), A.getY(i), A.getZ(i)); if (U) { v.uv = [U.getX(i), U.getY(i)]; v.pi = pi; } out.push(v); }
+  });
+  return out;
+}
+const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+function texPixels(mat) {                   // a material's colour texture as 128 x 128 pixels (kept), or null
+  const img = mat && mat.map && mat.map.image; if (!img) return null;
+  if (mat.userData.px) return mat.userData.px;
+  try { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 128, 128); return (mat.userData.px = x.getImageData(0, 0, 128, 128).data); }
+  catch (e) { return null; }
+}
+function inkFor(tpl, keep, onLight, onDark = '#e8e0cc') {   // dark paint on a pale board, pale on a dark one: judged off the board's own front faces
+  let sum = 0, n = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  tpl.parts.forEach(pt => {
+    const d = texPixels([].concat(pt.mat)[0]), P = pt.geo.attributes.position, U = pt.geo.attributes.uv, I = pt.geo.index; if (!d || !U) return;
+    const cnt = I ? I.count : P.count, step = Math.max(3, Math.floor(cnt / 3 / 6000) * 3);
+    for (let i = 0; i + 2 < cnt; i += step) {
+      const i0 = I ? I.getX(i) : i, i1 = I ? I.getX(i + 1) : i + 1, i2 = I ? I.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(P, i0); b.fromBufferAttribute(P, i1); c.fromBufferAttribute(P, i2);
+      const nz = e1.subVectors(b, a).cross(e2.subVectors(c, a)).normalize().z; if (nz < 0.35) continue;      // facing you, where the paint goes
+      const mx = (a.x + b.x + c.x) / 3, my = (a.y + b.y + c.y) / 3, mz = (a.z + b.z + c.z) / 3; if (!keep(mx, my, mz)) continue;
+      const u = (((U.getX(i0) + U.getX(i1) + U.getX(i2)) / 3 % 1) + 1) % 1, t = (((U.getY(i0) + U.getY(i1) + U.getY(i2)) / 3 % 1) + 1) % 1;   // the middle of the face, not a seam
+      const k = (Math.min(127, (t * 128) | 0) * 128 + Math.min(127, (u * 128) | 0)) * 4;
+      sum += (0.3 * d[k] + 0.59 * d[k + 1] + 0.11 * d[k + 2]) / 255; n++;
+    }
+  });
+  inkFor.last = n ? sum / n : -1;
+  return n && sum / n < 0.2 ? onDark : onLight;                  // raw texture: the night's lights make a 0.25 board look cream
+}
+function texPalette(tpl) {                  // debris colours, picked off your model's own texture where its UVs land
+  const out = [];
+  for (const pt of tpl.parts) {
+    const m = [].concat(pt.mat)[0], img = m && m.map && m.map.image, uv = pt.geo.attributes.uv; if (!img || !uv) continue;
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 64, 64);
+      const d = x.getImageData(0, 0, 64, 64).data;
+      for (let i = 0; i < 24 && out.length < 8; i++) {
+        const j = (Math.random() * uv.count) | 0, u = ((uv.getX(j) % 1) + 1) % 1, v = ((uv.getY(j) % 1) + 1) % 1, k = (Math.min(63, (v * 64) | 0) * 64 + Math.min(63, (u * 64) | 0)) * 4;
+        const col = new THREE.Color().setRGB(d[k] / 255, d[k + 1] / 255, d[k + 2] / 255, THREE.SRGBColorSpace); if (m.color) col.multiply(m.color);
+        if (col.r + col.g + col.b > 0.015) out.push(col);
+      }
+    } catch (e) { /* the texture won't draw: the listed colours it is */ }
+  }
+  return out.length >= 3 ? out : null;
+}
+function findTips(tpl) {                    // the outermost point in each slice of the tree: branch ends
+  const H = tpl.size.y, best = new Map();
+  for (const v of tplVerts(tpl)) {
+    if (v.y < H * 0.25 || v.y > H * 0.97) continue;
+    const r = Math.hypot(v.x, v.z), key = Math.floor((Math.atan2(v.z, v.x) + Math.PI) / (Math.PI * 2) * 12) % 12 + 12 * Math.floor((v.y / H - 0.25) / 0.24);
+    const b = best.get(key); if (!b || r > b.r) best.set(key, { r, v });
+  }
+  const all = [...best.values()], rmax = all.reduce((m, b) => Math.max(m, b.r), 0), out = [];
+  for (const c of all.filter(b => b.r > rmax * 0.4).sort((a, b) => b.r - a.r)) { if (out.every(o => o.distanceTo(c.v) > 0.3)) out.push(c.v.clone()); if (out.length >= 10) break; }
+  return out;
+}
+function findPumpHooks(tpl) {               // either side of the pump's column, about two-thirds of the way up
+  const H = tpl.size.y, V = tplVerts(tpl), mid = V.filter(v => v.y > H * 0.25 && v.y < H * 0.75);
+  const cx = median(mid.map(v => v.x)), cz = median(mid.map(v => v.z)), band = V.filter(v => v.y > H * 0.55 && v.y < H * 0.78);
+  const rs = band.map(v => Math.hypot(v.x - cx, v.z - cz)).sort((a, b) => a - b), r = (rs[Math.floor(rs.length * 0.3)] || 0.08) + 0.03;
+  return [new THREE.Vector3(cx + r, H * 0.66, cz), new THREE.Vector3(cx - r, H * 0.66, cz)];
+}
+function postTop(tpl, x0) {                 // the top of the fence post nearest x0
+  let y = 0, z = 0;
+  for (const v of tplVerts(tpl)) if (Math.abs(v.x - x0) < 0.15 && v.y > y) { y = v.y; z = v.z; }
+  return new THREE.Vector3(x0, y || tpl.size.y, z);
+}
+function signWords(tpl) {                   // paint JUKE JOINT on your road sign's board, and turn it so it points down the road
+  const V = tplVerts(tpl), H = tpl.size.y, px = median(V.filter(v => v.y < H * 0.4).map(v => v.x));
+  const far = V.filter(v => Math.abs(v.x - px) > tpl.size.x * 0.22 && v.y > H * 0.45); if (far.length < 8) return;
+  const y0 = Math.min(...far.map(v => v.y)), y1 = Math.max(...far.map(v => v.y)), band = V.filter(v => v.y >= y0 && v.y <= y1);
+  const x0 = Math.min(...band.map(v => v.x)), x1 = Math.max(...band.map(v => v.x)), L = x1 - x0;
+  const span = x => { const e = band.filter(v => Math.abs(v.x - x) < L * 0.11); return e.length ? Math.max(...e.map(v => v.y)) - Math.min(...e.map(v => v.y)) : 0; };   // the last tenth: a notched tail is narrow only at its very end
+  if (span(x1) < span(x0)) xformTpl(tpl, new THREE.Matrix4().makeRotationY(Math.PI));   // its point should lead down the road (-x)
+  tplBox(tpl, tpl.box);
+  const V2 = tplVerts(tpl), px2 = median(V2.filter(v => v.y < H * 0.4).map(v => v.x)), b2 = V2.filter(v => v.y >= y0 && v.y <= y1);
+  const shaft = b2.filter(v => Math.abs(v.x - px2) > L * 0.2).map(v => v.y).sort((a, b) => a - b); if (shaft.length < 8) return;   // the board, clear of its post
+  const lo = shaft[Math.floor(shaft.length * 0.08)], hi = shaft[Math.floor(shaft.length * 0.92)];
+  const bx0 = Math.min(...b2.map(v => v.x)), bx1 = Math.max(...b2.map(v => v.x)), zf = Math.max(...b2.map(v => v.z));
+  const w = Math.min((bx1 - bx0) * 0.6, (hi - lo) * 0.62 * 8);
+  const ink = inkFor(tpl, (x, y) => y >= lo && y <= hi && Math.abs(x - px2) > L * 0.2, '#5a1c18');
+  tpl.words = [{ text: 'JUKE JOINT', p: [(bx0 + bx1) / 2 + (bx1 - bx0) * 0.07, (lo + hi) / 2, zf + 0.012], r: [0, 0, 0], w, ink }]; tpl.ink = ink;
+}
+function crossbuckWords(tpl) {              // RAIL·ROAD and CROSS·ING along your crossbuck's own two boards, wherever they lie
+  const V = tplVerts(tpl), H = tpl.size.y, top = V.filter(v => v.y > H * 0.66); if (top.length < 30) return;
+  const cx = median(top.map(v => v.x)), cy = median(top.map(v => v.y)), r0 = Math.min(tpl.size.x, H * 0.34) * 0.1, words = [];
+  for (const [sgn, text] of [[1, 'RAIL|ROAD'], [-1, 'CROSS|ING']]) {
+    const P = top.filter(v => Math.hypot(v.x - cx, v.y - cy) > r0 && Math.sign((v.x - cx) * (v.y - cy)) === sgn); if (P.length < 12) return;
+    let sxx = 0, sxy = 0, syy = 0; const mx = P.reduce((a, v) => a + v.x, 0) / P.length, my = P.reduce((a, v) => a + v.y, 0) / P.length;
+    for (const v of P) { sxx += (v.x - mx) ** 2; sxy += (v.x - mx) * (v.y - my); syy += (v.y - my) ** 2; }
+    let ang = 0.5 * Math.atan2(2 * sxy, sxx - syy); if (ang > Math.PI / 2) ang -= Math.PI; if (ang <= -Math.PI / 2) ang += Math.PI;   // the board's long axis
+    const ux = Math.cos(ang), uy = Math.sin(ang), along = P.map(v => (v.x - cx) * ux + (v.y - cy) * uy).sort((a, b) => a - b), across = P.map(v => -(v.x - cx) * uy + (v.y - cy) * ux).sort((a, b) => a - b);
+    const len = along[Math.floor(along.length * 0.97)] - along[Math.floor(along.length * 0.03)], wid = across[Math.floor(across.length * 0.95)] - across[Math.floor(across.length * 0.05)];
+    const zs = P.map(v => v.z).sort((a, b) => a - b), z = zs[Math.floor(zs.length * 0.95)];
+    const w = Math.min(len * 0.9, wid * 0.75 * 8);
+    const ink = inkFor(tpl, (x, y) => y > H * 0.66 && Math.hypot(x - cx, y - cy) > r0 && Math.sign((x - cx) * (y - cy)) === sgn, '#16120e');
+    words.push({ text, p: [cx, cy, z + 0.012 + words.length * 0.004], r: [0, 0, ang], w, ink, lum: +inkFor.last.toFixed(3) });
+  }
+  tpl.words = words; tpl.ink = '#16120e';
+}
+function wordsMesh(list, ink) {             // painted words: every board's in one mesh, off one canvas
+  const texts = [...new Set(list.map(w => w.text))], rowH = 64, cv = document.createElement('canvas'); cv.width = 512; cv.height = rowH * texts.length;
+  const x = cv.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle';
+  texts.forEach((t, i) => {
+    x.fillStyle = (list.find(w => w.text === t) || {}).ink || ink || '#e8dcc0'; const y = i * rowH + rowH / 2 + 3;
+    if (t.includes('|')) {                    // the two halves either side of where the other board crosses
+      const [l, r] = t.split('|'); fitFont(x, l + r, 900, 50, 360);
+      x.textAlign = 'right'; x.fillText(l, 256 - 46, y); x.textAlign = 'left'; x.fillText(r, 256 + 46, y); x.textAlign = 'center';
+    } else { fitFont(x, t, 900, 50, 480); x.fillText(t, 256, y); }
+  });
+  x.globalCompositeOperation = 'destination-out'; const R = rng(texts.join('').length * 7);
+  for (let i = 0; i < 170 * texts.length; i++) { x.fillStyle = `rgba(0,0,0,${0.3 + R() * 0.6})`; x.fillRect(R() * 512, R() * cv.height, 1 + R() * 4, 1 + R() * 2); }   // worn paint
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const pos = [], nor = [], uv = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  for (const w of list) {
+    const g = new THREE.PlaneGeometry(w.w, w.w / 8).toNonIndexed(); m.compose(v.fromArray(w.p), q.setFromEuler(e.set(w.r[0], w.r[1], w.r[2])), one); g.applyMatrix4(m);
+    const row = texts.indexOf(w.text), U = g.attributes.uv.array;
+    for (let i = 0; i < U.length; i += 2) uv.push(U[i], 1 - (row + 1 - U[i + 1]) / texts.length);
+    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
+}
+
+// ---- glows, flames and haints: soft sprites, no real lights (one real one in the burn barrel)
+function radialTex(stops, size = 64) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, col] of stops) g.addColorStop(o, col);
+  x.fillStyle = g; x.fillRect(0, 0, size, size); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const haloMat = new THREE.SpriteMaterial({ map: radialTex([[0, 'rgba(255,205,130,0.8)'], [0.22, 'rgba(255,155,65,0.32)'], [0.6, 'rgba(255,130,50,0.08)'], [1, 'rgba(255,120,40,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+const flameMat = new THREE.SpriteMaterial({ map: (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(32, 84, 2, 32, 76, 42);
+  g.addColorStop(0, 'rgba(255,250,220,1)'); g.addColorStop(0.35, 'rgba(255,190,80,0.95)'); g.addColorStop(0.7, 'rgba(240,100,30,0.6)'); g.addColorStop(1, 'rgba(200,60,20,0)');
+  x.fillStyle = g; x.beginPath(); x.moveTo(32, 4); x.bezierCurveTo(52, 50, 60, 80, 54, 100); x.bezierCurveTo(48, 122, 16, 122, 10, 100); x.bezierCurveTo(4, 80, 12, 50, 32, 4); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+const haintMat = new THREE.SpriteMaterial({ map: (() => {     // a haint: a pale wisp with holes for eyes
+  const c = document.createElement('canvas'); c.width = 128; c.height = 160; const x = c.getContext('2d'), g = x.createRadialGradient(64, 60, 4, 64, 70, 70);
+  g.addColorStop(0, 'rgba(235,255,250,1)'); g.addColorStop(0.45, 'rgba(168,220,210,0.7)'); g.addColorStop(1, 'rgba(140,200,190,0)');
+  x.fillStyle = g; x.beginPath(); x.moveTo(26, 72); x.bezierCurveTo(18, 8, 110, 8, 102, 72); x.bezierCurveTo(108, 112, 92, 122, 86, 152);
+  x.bezierCurveTo(76, 128, 68, 142, 62, 156); x.bezierCurveTo(54, 132, 42, 142, 36, 150); x.bezierCurveTo(38, 118, 20, 108, 26, 72); x.fill();
+  x.globalCompositeOperation = 'destination-out'; x.fillStyle = 'rgba(0,0,0,0.92)';
+  for (const [ex, ey, rx, ry] of [[48, 60, 8, 12], [80, 60, 8, 12], [64, 92, 7, 11]]) { x.beginPath(); x.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})(), color: 0xd4f4ec, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+const fireLight = new THREE.PointLight(0xff9a48, 0, 7.5, 2); scene.add(fireLight);   // always in the scene so nothing recompiles; dark in mixed reality
+
+// ---- the scenery (VR + desktop): built round the crossroads when you face your front
+const scn = { group: new THREE.Group(), built: false, places: null, meshes: [], cols: [], fire: null, spots: {} };
+backdrop.add(scn.group);
+function scenePlaces() {    // x to your right, z behind you (the front road runs off to -z); yaw turns a piece's front (+z)
+  const S = {}, R = rng(1931), put = (k, x, z, yaw = 0, o = {}) => (S[k] = S[k] || []).push({ x, z, yaw, s: o.s || 1, pitch: o.pitch || 0, roll: o.roll || 0, y: o.y || 0, ...o });
+  const face = (x, z) => Math.atan2(-x, -z);                // turn it to look at the crossroads
+  put('signpost', -2.15, -2.2, 0);                          // the corner of the front and left roads, in view from the start
+  put('burnbarrel', 2.35, -2.75, 0.6);
+  put('pump', 2.6, 2.75, face(2.6, 2.75));
+  put('sign', -6.6, -1.8, 0);                               // down the left road, pointing the way to the juke joint
+  put('truck', 7.6, 3.45, Math.PI / 2, { pitch: 0.12, roll: -0.05, y: -0.12 });   // nose-down in the ditch by the right road
+  put('crossbuck', 1.85, 5.9, face(1.85, 5.9));
+  for (let x = -30; x <= 30; x += 4) put('track', x, 7.7, 0);                         // across the back road, out to the dark both ways
+  put('house', 12.9, -12.9, face(12.9, -12.9));
+  put('church', -12.7, -27.2, face(-12.7, -27.2));          // on the horizon under the moon
+  put('cypress', -5.0, 5.3, 1.3);
+  for (const [deg, r, s, yaw] of [[300, 19, 1.0, 0.4], [128, 18, 0.85, 2.1], [215, 21, 1.15, 4.0], [68, 24, 0.95, 5.2]]) { const a = deg * Math.PI / 180; put('oak', r * Math.sin(a), -r * Math.cos(a), yaw, { s }); }
+  // split-rail fence along the verges (not where the poles, the truck, the pump or the bottle tree stand)
+  const runs = [{ d: [0, -1], side: -1, from: 3.2, n: 3 }, { d: [1, 0], side: -1, from: 3.2, n: 3 }, { d: [-1, 0], side: 1, from: 3.2, n: 3 }, { d: [-1, 0], side: -1, from: 4.6, n: 2 }];
+  for (const run of runs) {
+    const [dx, dz] = run.d, nx = -dz * run.side, nz = dx * run.side;   // side -1 / 1: the road's left / right as you look down it
+    for (let i = 0; i < run.n; i++) {
+      const D = run.from + 1.5 + i * 3, x = dx * D + nx * 2.35, z = dz * D + nz * 2.35;
+      put('fence', x, z, Math.atan2(-dz, dx) + (R() - 0.5) * 0.04, { run, D, i });
+    }
+  }
+  // dry corn along the far edges, where the fields start
+  const taken = [...['house', 'truck', 'oak', 'cypress', 'church', 'crossbuck'].flatMap(k => S[k] || [])];
+  for (const qa of [45, 135, 225, 315]) {
+    let n = 0;
+    for (let tries = 0; tries < 60 && n < 7; tries++) {
+      const a = (qa + (R() - 0.5) * 50) * Math.PI / 180, r = 9.5 + R() * 4.5, x = r * Math.sin(a), z = -r * Math.cos(a);
+      if (Math.min(Math.abs(x), Math.abs(z)) < 3.2 || Math.abs(z - 7.7) < 2.2) continue;                 // off the roads, off the railroad
+      if (taken.some(p => Math.hypot(p.x - x, p.z - z) < 3.2) || (S.corn || []).some(p => Math.hypot(p.x - x, p.z - z) < 1.3)) continue;
+      put('corn', x, z, R() * Math.PI * 2, { s: 0.85 + R() * 0.3 }); n++;
+    }
+  }
+  return S;
+}
+function placeMatrix(pl, out = new THREE.Matrix4()) {
+  return out.compose(wA.set(pl.x, pl.y, pl.z), wQ.setFromEuler(wE.set(pl.pitch, pl.yaw, pl.roll, 'YXZ')), wB.setScalar(pl.s));
+}
+function clearScenery() {
+  for (const m of scn.meshes) { if (m.parent) m.parent.remove(m); if (m.isMesh && m.geometry && !m.isInstancedMesh) { m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); } if (m.isInstancedMesh) m.dispose(); }
+  scn.meshes.length = 0; scn.cols.length = 0; scn.fire = null; scn.built = false; fireLight.intensity = 0; scn.spots = {};
+}
+function buildScenery() {
+  clearScenery();
+  if (!vrWorld()) return;                                    // mixed reality: your room is the scenery
+  scn.places = scenePlaces(); backdrop.updateMatrixWorld(true);
+  const W = scn.group.matrixWorld;
+  for (const [kind, list] of Object.entries(scn.places)) {
+    const tpl = tplFor('scene', kind), def = SCENE_DEFS[kind], mats = list.map(pl => placeMatrix(pl));
+    for (const pt of tpl.parts) {
+      const im = new THREE.InstancedMesh(pt.geo, pt.mat, mats.length);
+      im.userData.kind = kind;
+      mats.forEach((m, i) => im.setMatrixAt(i, m)); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+      scn.group.add(im); scn.meshes.push(im);
+    }
+    if (tpl.words) mats.forEach(m => { const wm = wordsMesh(tpl.words, tpl.ink); wm.matrixAutoUpdate = false; wm.matrix.copy(m); scn.group.add(wm); scn.meshes.push(wm); });
+    if (def.hit) {
+      const box = tpl.box.clone();
+      for (const m of mats) {
+        const mw = new THREE.Matrix4().multiplyMatrices(W, m), sph = box.getBoundingSphere(new THREE.Sphere()).applyMatrix4(mw);
+        scn.cols.push({ inv: mw.clone().invert(), box, tris: tplTris(tpl), hit: def.hit, c: sph.center, r: sph.radius });
+      }
+    }
+    const first = list[0], mw0 = new THREE.Matrix4().multiplyMatrices(W, mats[0]);
+    scn.spots[kind] = list.map((pl, i) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(W, mats[i])));
+    if (kind === 'burnbarrel') {                               // fire in the barrel: flames, embers and a warm light on everything near it
+      const f = (tpl.pts.fire ? tpl.pts.fire[0] : new THREE.Vector3(0, tpl.size.y, 0)).clone().applyMatrix4(mw0), sprites = [];
+      for (let i = 0; i < 3; i++) { const s = new THREE.Sprite(flameMat); s.position.copy(f); s.renderOrder = 23; scene.add(s); sprites.push(s); scn.meshes.push(s); }
+      const halo = new THREE.Sprite(haloMat); halo.position.copy(f).setY(f.y + 0.1); halo.scale.setScalar(2.6); scene.add(halo); scn.meshes.push(halo);
+      scn.fire = { at: f, sprites, halo, ember: 0 }; fireLight.position.copy(f).setY(f.y + 0.35);
+    }
+    if (kind === 'house' && tpl.pts.window) {                  // someone's still up
+      const h = new THREE.Sprite(haloMat); h.position.copy(tpl.pts.window[0]).applyMatrix4(mw0); h.scale.setScalar(2.2); scene.add(h); scn.meshes.push(h);
+    }
+    if (first && kind === 'signpost') scn.spots.signTop = scn.spots.signpost[0].clone().setY(2.2);
+  }
+  // sprites live in the scene itself, so they go dark with the backdrop by hand (see updateWorld)
+  scn.built = true;
+  if (amb.loops['amb-fire'] && scn.fire) setPanner(amb.loops['amb-fire'].pan, scn.fire.at);
+}
+
+// ---- breakable props: where they stand, and coming back every wave
+const brk = { root: new THREE.Group(), list: [], tree: null, layout: null, wave: -1, on: false, frozen: false, faces: 0, broken: 0 };
+brk.root.visible = false; scene.add(brk.root);
+const W_GROUND = { crate: 3, barrel: 2, sack: 2, jug: 3, jar: 2 }, W_SMALL = { jug: 3, jar: 3, sack: 1 };
+const W_MR = { jug: 3, jar: 3, crate: 2.5, sack: 2, barrel: 1.5, gourd: 1.5, lantern: 1.5, mailbox: 0.5 };
+function pickW(w) { let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0); for (const [k, v] of Object.entries(w)) if ((r -= v) <= 0) return k; return Object.keys(w)[0]; }
+function propLayout() {
+  const L = { vr: vrWorld(), ground: [], hang: [], pump: [], mailbox: null, face: null, tree: null };
+  if (L.vr) {
+    for (const [x, z, small] of [[2.25, -4.15], [1.7, -3.3], [2.95, -1.85, 1], [-2.95, -2.75], [-1.8, -3.05, 1], [-1.9, -5.2], [3.45, 2.05], [1.85, 3.45],
+      [-2.15, 2.35, 1], [-3.8, 2.45], [4.7, 2.15], [-8.3, -1.75, 1]]) L.ground.push({ x, z, small: !!small });
+    L.mailbox = { x: -5.0, z: 1.8, yaw: Math.PI };            // by the left road, facing it
+    L.face = { x: -2.55, z: 2.75 };                           // at the foot of the bottle tree
+    L.tree = { x: -3.1, z: 3.3, yaw: 0.4 };
+    const P = scn.places || {}, fence = tplFor('scene', 'fence'), posts = fence.pts.posts || [];
+    for (const pl of (P.fence || []).filter(pl => pl.i === 0 || (pl.i === 1 && pl.run.from < 4))) {      // lanterns on the posts nearest the crossroads
+      const m = placeMatrix(pl), near = posts.map(p => p.clone().applyMatrix4(m)).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[pl.i === 0 ? 0 : 1];
+      if (!near) continue;
+      const [dx, dz] = pl.run.d, nx = -dz * pl.run.side, nz = dx * pl.run.side;
+      L.hang.push({ x: near.x - nx * 0.13, y: near.y + 0.02, z: near.z - nz * 0.13 });      // on the road side of the post
+    }
+    const pump = (P.pump || [])[0], ptpl = tplFor('scene', 'pump');
+    if (pump) { const m = placeMatrix(pump); for (const h of ptpl.pts.hooks || []) { const v = h.clone().applyMatrix4(m); L.pump.push({ x: v.x, y: v.y, z: v.z }); } }
+  } else {
+    const a = 225 * Math.PI / 180; L.tree = { x: 2.3 * Math.sin(a), z: -2.3 * Math.cos(a), yaw: 0.4, compass: 225 };   // behind you on the left
+  }
+  return L;
+}
+function mrSpots(L) {                     // around you in your room: in the corners between the roads, never on them
+  const out = [];
+  for (const qa of [45, 135, 225, 315]) {
+    const n = qa === L.tree.compass ? 1 : 2 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0, tries = 0; i < n && tries < 40; tries++) {
+      const a = (qa + rand(-21, 21)) * Math.PI / 180, r = rand(1.5, 2.6), x = r * Math.sin(a), z = -r * Math.cos(a);
+      if (Math.hypot(x - L.tree.x, z - L.tree.z) < 0.95 || out.some(o => Math.hypot(o.x - x, o.z - z) < 0.72)) continue;
+      out.push({ x, z }); i++;
+    }
+  }
+  return out;
+}
+function placeTree() {
+  if (brk.tree) brk.root.remove(brk.tree.g);
+  brk.tree = null; const L = brk.layout; if (!L || !L.tree) return;
+  const tpl = tplFor('props', 'bottletree'), g = new THREE.Group();
+  g.position.set(L.tree.x, 0, L.tree.z); g.rotation.y = L.tree.yaw;
+  for (const pt of tpl.parts) g.add(new THREE.Mesh(pt.geo, pt.mat));
+  brk.root.add(g); brk.root.updateMatrixWorld(true);
+  const tips = (tpl.pts.tips || []).map(v => {             // a bottle slid over each branch tip, neck to the trunk
+    const dir = new THREE.Vector3(v.x, 0, v.z).normalize().multiplyScalar(Math.cos(0.72)).setY(Math.sin(0.72)).normalize().applyAxisAngle(UP, L.tree.yaw);
+    const tip = v.clone().applyAxisAngle(UP, L.tree.yaw).add(g.position);
+    return { x: tip.x + dir.x * 0.21, y: tip.y + dir.y * 0.21, z: tip.z + dir.z * 0.21, dir };
+  });
+  brk.tree = { g, tpl, tips, inv: g.matrixWorld.clone().invert(), box: tpl.box.clone(), tris: tplTris(tpl) };
+}
+function addProp(kind, at, o = {}) {
+  const def = PROP_DEFS[kind], tpl = tplFor('props', kind), g = new THREE.Group(), pivot = new THREE.Group(), vis = new THREE.Group();
+  g.position.set(at.x, at.y || 0, at.z);
+  if (at.dir) g.quaternion.setFromUnitVectors(UP, wA.copy(at.dir).negate()); else g.rotation.y = o.yaw ?? rand(0, Math.PI * 2);
+  for (const pt of tpl.parts) vis.add(new THREE.Mesh(pt.geo, pt.mat));
+  if (o.hang) vis.position.y = -tpl.box.max.y - 0.005;      // it hangs from its top
+  pivot.add(vis); g.add(pivot); brk.root.add(g);
+  const p = { kind, def, tpl, g, pivot, vis, hits: def.hits, broken: false, hang: !!o.hang, pop: o.pop ? -Math.random() * 0.3 : 1, jolt: 0, jx: 0, jz: 0, sw: rand(0, 6), kick: 0,
+    inv: new THREE.Matrix4(), box: tpl.box.clone().expandByScalar(def.pad ?? 0.025), lamp: null };
+  if (o.pop) g.scale.setScalar(0.001);
+  if (def.lamp) {                                           // the game lights it
+    const f = tpl.pts.flame ? tpl.pts.flame[0] : new THREE.Vector3(0, tpl.size.y * 0.45, 0), flame = new THREE.Sprite(flameMat), halo = new THREE.Sprite(haloMat);
+    flame.position.copy(f); halo.position.copy(f); flame.renderOrder = 23; flame.scale.set(0.035, 0.06, 1); halo.scale.setScalar(0.8); vis.add(flame, halo); p.lamp = { flame, halo, ph: rand(0, 6), s: tpl.size.y / 0.35 };
+  }
+  brk.list.push(p); return p;
+}
+function refreshProps(n, pop) {           // a fresh set for wave n: some spots filled, some not
+  for (const p of brk.list) brk.root.remove(p.g); brk.list.length = 0;
+  brk.wave = n; const L = brk.layout; if (!L) return;
+  if (!brk.tree || brk.tree.tpl !== tplFor('props', 'bottletree')) placeTree();
+  const spots = [];
+  if (L.vr) {
+    for (const s of L.ground) if (Math.random() < 0.6) spots.push(addProp(pickW(s.small ? W_SMALL : W_GROUND), s, { pop }));
+    for (const h of L.hang) if (Math.random() < 0.62) addProp('lantern', h, { hang: true, pop });
+    for (const h of L.pump) if (Math.random() < 0.8) addProp('gourd', h, { hang: true, pop });
+    if (L.mailbox && Math.random() < 0.75) addProp('mailbox', L.mailbox, { yaw: L.mailbox.yaw, pop });
+  } else for (const s of mrSpots(L)) spots.push(addProp(pickW(W_MR), s, { pop }));
+  if (brk.tree) for (const t of brk.tree.tips) if (Math.random() < 0.72) addProp('bottle', t, { pop });
+  if (n >= 2 && brk.faces < 2 && Math.random() < 0.18) {   // the face jug: rare, and it always pays
+    const at = L.face || (spots.length ? spots[(Math.random() * spots.length) | 0].g.position : null);
+    if (at) {
+      const clash = brk.list.find(p => !p.hang && Math.hypot(p.g.position.x - at.x, p.g.position.z - at.z) < 0.4);
+      if (clash) { brk.root.remove(clash.g); brk.list.splice(brk.list.indexOf(clash), 1); }
+      addProp('facejug', { x: at.x, z: at.z }, { yaw: Math.atan2(-at.x, -at.z), pop }); brk.faces++;
+    }
+  }
+  brk.root.updateMatrixWorld(true);
+  for (const p of brk.list) p.inv.copy(p.vis.matrixWorld).invert();
+}
+function brkStart() { brk.on = true; brk.frozen = false; brk.faces = 0; brk.broken = 0; if (!brk.layout) { brk.layout = propLayout(); placeTree(); } refreshProps(1, true); }
+
+// ---- hitting things
+const WH = { s: 0, prop: null, tree: null, col: null, haint: null };
+const wLA = new THREE.Vector3(), wLB = new THREE.Vector3();
+function segBoxT(a, b, box, pad) {        // where segment a->b enters the box (0..1), or -1
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < 3; i++) {
+    const ax = i === 0 ? 'x' : i === 1 ? 'y' : 'z', lo = box.min[ax] - pad, hi = box.max[ax] + pad, d = b[ax] - a[ax];
+    if (Math.abs(d) < 1e-9) { if (a[ax] < lo || a[ax] > hi) return -1; continue; }
+    let u = (lo - a[ax]) / d, v = (hi - a[ax]) / d; if (u > v) { const t = u; u = v; v = t; }
+    if (u > t0) t0 = u; if (v < t1) t1 = v; if (t0 > t1) return -1;
+  }
+  return t0;
+}
+function tplTris(tpl) {                   // a template's triangles, flattened, for exact hits
+  if (tpl.tris) return tpl.tris;
+  const out = [];
+  for (const pt of tpl.parts) { const P = pt.geo.attributes.position, I = pt.geo.index, n = I ? I.count : P.count; for (let i = 0; i < n; i++) { const k = I ? I.getX(i) : i; out.push(P.getX(k), P.getY(k), P.getZ(k)); } }
+  return (tpl.tris = new Float32Array(out));
+}
+const wRay = new THREE.Ray(), wT0 = new THREE.Vector3(), wT1 = new THREE.Vector3(), wT2 = new THREE.Vector3(), wHP = new THREE.Vector3();
+function segTrisT(a, b, T) {               // a, b in the model's own space: where the segment first meets its surface (0..1), or -1
+  wRay.origin.copy(a); wRay.direction.subVectors(b, a); const L = wRay.direction.length(); if (L < 1e-9) return -1; wRay.direction.divideScalar(L);
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), z0 = Math.min(a.z, b.z), z1 = Math.max(a.z, b.z);
+  let best = Infinity;
+  for (let i = 0; i < T.length; i += 9) {
+    if ((T[i] < x0 && T[i + 3] < x0 && T[i + 6] < x0) || (T[i] > x1 && T[i + 3] > x1 && T[i + 6] > x1) || (T[i + 1] < y0 && T[i + 4] < y0 && T[i + 7] < y0) ||
+      (T[i + 1] > y1 && T[i + 4] > y1 && T[i + 7] > y1) || (T[i + 2] < z0 && T[i + 5] < z0 && T[i + 8] < z0) || (T[i + 2] > z1 && T[i + 5] > z1 && T[i + 8] > z1)) continue;
+    wT0.fromArray(T, i); wT1.fromArray(T, i + 3); wT2.fromArray(T, i + 6);
+    if (wRay.intersectTriangle(wT0, wT1, wT2, false, wHP)) { const d = wHP.distanceTo(a); if (d < best && d <= L) best = d; }
+  }
+  return best === Infinity ? -1 : best / L;
+}
+function segSphereT(a, b, c, r) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l2 = dx * dx + dy * dy + dz * dz; if (l2 < 1e-12) return -1;
+  let s = ((c.x - a.x) * dx + (c.y - a.y) * dy + (c.z - a.z) * dz) / l2; s = s < 0 ? 0 : s > 1 ? 1 : s;
+  const px = a.x + dx * s - c.x, py = a.y + dy * s - c.y, pz = a.z + dz * s - c.z;
+  return px * px + py * py + pz * pz < r * r ? s : -1;
+}
+function segHitWorld(a, b, exclude, extra = 0) {   // the nearest prop, tree, scenery piece or haint along a->b (WH, shared), or null
+  let best = 2; WH.prop = WH.tree = WH.col = WH.haint = null;
+  if (brk.root.visible && !brk.frozen) {
+    for (const p of brk.list) {
+      if (p.broken || !p.g.visible || (exclude && exclude.has(p))) continue;
+      wLA.copy(a).applyMatrix4(p.inv); wLB.copy(b).applyMatrix4(p.inv);
+      const s = segBoxT(wLA, wLB, p.box, extra); if (s >= 0 && s < best) { best = s; WH.prop = p; }
+    }
+    if (brk.tree) { wLA.copy(a).applyMatrix4(brk.tree.inv); wLB.copy(b).applyMatrix4(brk.tree.inv); if (segBoxT(wLA, wLB, brk.tree.box, extra) >= 0) { const s = segTrisT(wLA, wLB, brk.tree.tris); if (s >= 0 && s < best) { best = s; WH.prop = null; WH.tree = brk.tree; } } }
+  }
+  if (scn.built && backdrop.visible) for (const c of scn.cols) {
+    if (segSphereT(a, b, c.c, c.r + extra) < 0) continue;
+    wLA.copy(a).applyMatrix4(c.inv); wLB.copy(b).applyMatrix4(c.inv);
+    if (segBoxT(wLA, wLB, c.box, 0) < 0) continue;
+    const s = segTrisT(wLA, wLB, c.tris); if (s >= 0 && s < best) { best = s; WH.prop = WH.tree = null; WH.col = c; }
+  }
+  for (const h of haints) { const s = segSphereT(a, b, h.pos, 0.2 + extra); if (s >= 0 && s < best) { best = s; WH.prop = WH.tree = WH.col = null; WH.haint = h; } }
+  if (best > 1) return null;
+  WH.s = best; return WH;
+}
+function hitWorld(wh, at, dir, n = 1) {
+  if (wh.prop) hitProp(wh.prop, at, dir, n);
+  else if (wh.tree) woodChips(at, dir, 'wood');
+  else if (wh.col) woodChips(at, dir, wh.col.hit);
+  else if (wh.haint) dispelHaint(wh.haint, true);
+}
+function propsAlong(a, b, dir) {          // a silver round goes through the lot
+  if (!brk.root.visible || brk.frozen) return;
+  for (const p of brk.list) {
+    if (p.broken || !p.g.visible) continue;
+    wLA.copy(a).applyMatrix4(p.inv); wLB.copy(b).applyMatrix4(p.inv);
+    const s = segBoxT(wLA, wLB, p.box, 0.03); if (s >= 0) hitProp(p, wC.copy(a).lerp(b, s), dir, 99);
+  }
+  for (const h of haints.slice()) if (segSphereT(a, b, h.pos, 0.28) >= 0) dispelHaint(h, true);
+}
+function woodChips(at, dir, kind) {       // a stray round in a fence post, a tree, the truck …
+  sfx.sceneHit(kind, at);
+  const dl = Math.hypot(dir.x, dir.y, dir.z) || 1;
+  if (kind === 'metal') { for (let i = 0; i < 9; i++) sparkFx.emit(at.x, at.y, at.z, rand(-1.6, 1.6) - dir.x / dl * 1.2, rand(-0.5, 2), rand(-1.6, 1.6) - dir.z / dl * 1.2, 1, 0.85, 0.55, 0.018, rand(0.15, 0.35), 6, 2); return; }
+  for (let i = 0; i < 4; i++) inkFx.emit(at.x, at.y, at.z, rand(-0.7, 0.7), rand(0.2, 1.2), rand(-0.7, 0.7), 0.42, 0.36, 0.3, 0.035, rand(0.4, 0.7), 3, 3);
+  burst(at, dir, [new THREE.Color(0x8a7a64), new THREE.Color(0x6b5a46)], 3, 1, 0.012, 1.6);
+}
+function hitProp(p, at, dir, n = 1) {
+  if (p.broken) return;
+  p.hits -= n;
+  if (p.hits > 0) {                         // not yet: it jumps, chips fly
+    p.g.getWorldQuaternion(wQ).invert(); wD.copy(dir).normalize().applyQuaternion(wQ);
+    p.jx = wD.z; p.jz = -wD.x; p.jolt = 1; p.kick = 0.3;
+    sfx.propHit(p.kind, at); burst(at, dir, p.tpl.pal, 5, p.def.mat === 'wood' ? 1 : 0, 0.016, 2);
+    for (let i = 0; i < 4; i++) inkFx.emit(at.x, at.y, at.z, rand(-0.6, 0.6), rand(0.2, 1), rand(-0.6, 0.6), 0.45, 0.4, 0.34, 0.035, rand(0.4, 0.7), 3, 3);
+    return;
+  }
+  breakProp(p, dir);
+}
+function breakProp(p, dir) {
+  p.broken = true; p.g.visible = false; brk.broken++;
+  const c = p.tpl.box.getCenter(new THREE.Vector3()); p.vis.localToWorld(c);
+  const S = p.tpl.size, vol = S.x * S.y * S.z, mat = p.def.mat;
+  burst(c, dir, p.tpl.pal, Math.round(clamp(9 + vol * 90, 9, 28)), mat === 'wood' || mat === 'husk' ? 1 : 0, 0.014 + Math.cbrt(vol) * 0.07, 2.6, S);
+  for (let i = 0; i < 10; i++) inkFx.emit(c.x + rand(-S.x, S.x) * 0.3, c.y, c.z + rand(-S.z, S.z) * 0.3, rand(-0.9, 0.9), rand(0.2, 1.3), rand(-0.9, 0.9), 0.44, 0.4, 0.34, 0.06, rand(0.5, 0.9), -0.2, 3);
+  if (mat === 'glass') for (let i = 0; i < 16; i++) { const k = p.tpl.pal[i % p.tpl.pal.length]; sparkFx.emit(c.x, c.y, c.z, rand(-2, 2), rand(0.5, 3), rand(-2, 2), 0.5 + k.r, 0.5 + k.g, 0.5 + k.b, 0.016, rand(0.2, 0.5), 9.8, 1.2); }
+  if (mat === 'cloth') for (let i = 0; i < 40; i++) inkFx.emit(c.x + rand(-0.1, 0.1), c.y + rand(-0.1, 0.2), c.z + rand(-0.1, 0.1), rand(-0.8, 0.8), rand(-0.2, 1.4), rand(-0.8, 0.8), 0.95, 0.92, 0.84, 0.012, rand(0.6, 1.2), 9.8, 0.6);   // rice everywhere
+  if (p.lamp) for (let i = 0; i < 30; i++) sparkFx.emit(c.x, c.y, c.z, rand(-1.5, 1.5), rand(0.3, 2.6), rand(-1.5, 1.5), 1, rand(0.45, 0.8), 0.2, rand(0.02, 0.05), rand(0.3, 0.8), 2, 1.5);   // the kerosene goes up
+  sfx.propBreak(p.kind, c);
+  if (Math.random() < p.def.pay) spillCoins(c, p.def.nick[0] + ((Math.random() * (p.def.nick[1] - p.def.nick[0] + 1)) | 0));
+  else if (p.def.haint && Math.random() < p.def.haint) spawnHaint(c);
+}
+
+// ---- debris: shards of clay and glass, splinters of wood, tumbling and gone
+const DEB_N = 220, DEB_WHITE = new THREE.Color(1, 1, 1);
+const debMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const debMeshes = [new THREE.TetrahedronGeometry(1, 0), new THREE.BoxGeometry(1, 1, 1)].map(g => {
+  const m = new THREE.InstancedMesh(g, debMat, DEB_N); m.count = 0; m.frustumCulled = false;
+  for (let i = 0; i < DEB_N; i++) m.setColorAt(i, DEB_WHITE); scene.add(m); return m;
+});
+const debris = [];
+function burst(c, dir, pal, n, kind, size, speed, S) {    // kind 0: shards, 1: splinters
+  const dl = Math.hypot(dir.x, dir.y, dir.z) || 1, nx = dir.x / dl * 1.1, nz = dir.z / dl * 1.1;
+  for (let i = 0; i < n; i++) {
+    if (debris.length > 360) debris.shift();
+    const s = size * (0.5 + Math.random()), k = kind === 1 && Math.random() < 0.85 ? 1 : 0;
+    const pos = c.clone(); if (S) pos.add(wD.set(rand(-0.4, 0.4) * S.x, rand(-0.4, 0.4) * S.y, rand(-0.4, 0.4) * S.z));
+    debris.push({ k, pos, vel: new THREE.Vector3(rand(-1, 1) * speed * 0.6 + nx, rand(0.6, 1.4) * speed * 0.7, rand(-1, 1) * speed * 0.6 + nz),
+      rot: new THREE.Vector3(rand(0, 6), rand(0, 6), rand(0, 6)), ang: new THREE.Vector3(rand(-14, 14), rand(-14, 14), rand(-14, 14)),
+      sc: k ? new THREE.Vector3(s * 0.32, s * 0.32, s * 2.4) : new THREE.Vector3(s, s * 0.65, s * 0.9), half: k ? s * 0.16 : s * 0.33,
+      life: rand(1.1, 2.0), col: pal[(Math.random() * pal.length) | 0] || DEB_WHITE });
+  }
+}
+function updateDebris(gdt) {
+  const cnt = [0, 0];
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i]; d.life -= gdt;
+    if (d.life <= 0) { debris[i] = debris[debris.length - 1]; debris.pop(); continue; }
+    if (gdt > 0) {
+      d.vel.y -= 9.8 * gdt; d.pos.addScaledVector(d.vel, gdt); d.rot.addScaledVector(d.ang, gdt);
+      if (d.pos.y < d.half) { d.pos.y = d.half; if (d.vel.y < 0) d.vel.y *= -0.28; d.vel.x *= 0.55; d.vel.z *= 0.55; d.ang.multiplyScalar(0.55); }
+    }
+    const m = debMeshes[d.k], j = cnt[d.k]++; if (j >= DEB_N) continue;
+    wE.set(d.rot.x, d.rot.y, d.rot.z, 'XYZ'); wQ.setFromEuler(wE); wB.copy(d.sc).multiplyScalar(Math.min(1, d.life / 0.35));
+    wM.compose(d.pos, wQ, wB); m.setMatrixAt(j, wM); m.setColorAt(j, d.col);
+  }
+  for (let k = 0; k < 2; k++) { const m = debMeshes[k]; m.count = Math.min(cnt[k], DEB_N); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+}
+
+// ---- nickels: they spill out, bounce, then fly to your pocket
+const COIN_N = 96;
+const coinMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.016, 0.016, 0.0035, 14),
+  new THREE.MeshStandardMaterial({ color: 0xdfe4e8, metalness: 0.85, roughness: 0.3, envMap: ENV, envMapIntensity: 1.1, emissive: 0x202020 }), COIN_N);
+coinMesh.count = 0; coinMesh.frustumCulled = false; scene.add(coinMesh);
+const coins = [];
+function spillCoins(c, n) {
+  const grp = { left: n };
+  for (let i = 0; i < n; i++) coins.push({ pos: c.clone(), vel: new THREE.Vector3(rand(-1.1, 1.1), rand(2.0, 3.3), rand(-1.1, 1.1)), rot: new THREE.Vector3(rand(0, 6), rand(0, 6), 0),
+    ang: new THREE.Vector3(rand(-16, 16), rand(-6, 6), rand(-16, 16)), t: 0, wait: 0.6 + i * 0.06 + rand(0, 0.15), sp: 0, grp, tinked: false });
+  popup(`+${n}¢`, wD.copy(c).setY(c.y + 0.3), PAL.whiskey, n >= 8 ? 1.25 : 0.8);
+  sfx.coinSpill(c);
+}
+function pocketCoins() { for (const c of coins) game.nickels++; coins.length = 0; coinMesh.count = 0; }
+function updateCoins(gdt, dt) {
+  wC.copy(head.pos).addScaledVector(head.fwdFlat, 0.12); wC.y -= 0.5;                 // your pocket
+  let k = 0;
+  for (let i = coins.length - 1; i >= 0; i--) {
+    const c = coins[i]; c.t += gdt;
+    if (c.t < c.wait) {
+      c.vel.y -= 9.8 * gdt; c.pos.addScaledVector(c.vel, gdt);
+      if (c.pos.y < 0.004) { c.pos.y = 0.004; if (c.vel.y < 0) { if (!c.tinked && c.vel.y < -1.2) { c.tinked = true; sfx.tink(c.pos); } c.vel.y *= -0.35; } c.vel.x *= 0.7; c.vel.z *= 0.7; }
+    } else {
+      wD.subVectors(wC, c.pos); const d = wD.length();
+      if (d < 0.14) { game.nickels++; if (--c.grp.left === 0) sfx.coinCollect(); coins[i] = coins[coins.length - 1]; coins.pop(); continue; }
+      c.sp = Math.min(11, c.sp + 16 * dt); c.vel.lerp(wD.multiplyScalar(c.sp / d), 1 - Math.exp(-9 * dt)); c.pos.addScaledVector(c.vel, dt);
+    }
+    c.rot.addScaledVector(c.ang, dt);
+    if (k < COIN_N) { wE.set(c.rot.x, c.rot.y, c.rot.z, 'XYZ'); wQ.setFromEuler(wE); wM.compose(c.pos, wQ, wB.setScalar(1)); coinMesh.setMatrixAt(k++, wM); }
+  }
+  coinMesh.count = k; coinMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---- haints: break the wrong bottle and the spirit it was holding gets out, and comes for you. Shoot it, or it rides you and takes your mojo
+const haints = [];
+function spawnHaint(c) {
+  const sp = new THREE.Sprite(haintMat); sp.scale.set(0.36, 0.45, 1); sp.position.copy(c); sp.renderOrder = 24; scene.add(sp);
+  haints.push({ sp, pos: sp.position, t: 0, ph: rand(0, 6), side: Math.random() < 0.5 ? -1 : 1, rise: c.y + 0.9 + Math.random() * 0.3, trail: 0 });
+  for (let i = 0; i < 24; i++) sparkFx.emit(c.x, c.y, c.z, rand(-1, 1), rand(0.4, 2.2), rand(-1, 1), 0.66, 0.86, 0.82, 0.03, rand(0.4, 0.9), -0.5, 2);
+  sfx.haint(c);
+}
+function dispelHaint(h, shot) {
+  const i = haints.indexOf(h); if (i < 0) return; haints.splice(i, 1); scene.remove(h.sp);
+  if (!shot) return;
+  const p = h.pos; for (let k = 0; k < 34; k++) sparkFx.emit(p.x, p.y, p.z, rand(-1.6, 1.6), rand(-1, 1.6), rand(-1.6, 1.6), 0.66, 0.86, 0.82, 0.035, rand(0.4, 0.9), -0.3, 2.5);
+  sfx.haintGone(p); addMeter(8);
+}
+function updateHaints(gdt, dt, t) {
+  for (let i = haints.length - 1; i >= 0; i--) {
+    const h = haints[i]; h.t += gdt;
+    if (h.t < 1.0) h.pos.y += (h.rise - h.pos.y) * (1 - Math.exp(-3 * gdt));             // out of the bottle, up into the air
+    else {                                                                               // then at you, weaving
+      wD.subVectors(head.pos, h.pos); const d = wD.length(); wD.divideScalar(Math.max(1e-4, d));
+      if (d < 0.38) { haintRides(h); continue; }
+      const sp = Math.min(1.7, 0.75 + (h.t - 1) * 0.12);
+      h.pos.addScaledVector(wD, sp * gdt); h.pos.x += -wD.z * Math.sin(h.t * 2.1 + h.ph) * 0.9 * h.side * gdt; h.pos.z += wD.x * Math.sin(h.t * 2.1 + h.ph) * 0.9 * h.side * gdt;
+      h.pos.y += Math.sin(h.t * 3 + h.ph) * 0.15 * gdt;
+    }
+    h.sp.scale.set(0.36 * (1 + 0.07 * Math.sin(t * 5 + h.ph)), 0.45 * (1 + 0.07 * Math.cos(t * 4.3 + h.ph)), 1);
+    h.trail -= gdt; if (h.trail <= 0) { h.trail = 0.05; sparkFx.emit(h.pos.x + rand(-0.05, 0.05), h.pos.y - 0.12, h.pos.z + rand(-0.05, 0.05), rand(-0.1, 0.1), rand(0.05, 0.3), rand(-0.1, 0.1), 0.5, 0.75, 0.7, 0.03, rand(0.4, 0.7), -0.2, 2); }
+    if (h.t > 18) dispelHaint(h, false);
+  }
+}
+function haintRides(h) {
+  dispelHaint(h, false);
+  const lost = Math.min(game.meter, 30); game.meter -= lost; if (game.slow > 0) game.slow = Math.max(0.05, game.slow - 1.2);
+  popup(lost > 0 ? `HAINT RODE YOU  -${Math.round(lost)} MOJO` : 'HAINT RODE YOU', wD.copy(head.pos).addScaledVector(head.fwd, 0.9), PAL.haint, 0.75);
+  sfx.chill(); for (const hd of handList) haptic(hd, 0.7, 160);
+  for (let k = 0; k < 40; k++) sparkFx.emit(head.pos.x + rand(-0.3, 0.3), head.pos.y + rand(-0.3, 0.2), head.pos.z + rand(-0.3, 0.3), rand(-1, 1), rand(-0.5, 1), rand(-1, 1), 0.66, 0.86, 0.82, 0.03, rand(0.3, 0.7), -0.3, 2);
+}
+
+// ---- the night itself (VR + desktop): crickets and frogs, wind in the oaks, the fire in the barrel, and things far off
+const amb = { loops: {}, vol: 0, t: { 'sign-creak': rand(6, 14), whippoorwill: rand(10, 24), 'door-creak': rand(20, 45), 'howl-distant': rand(30, 60), 'train-whistle': rand(45, 90) } };
+function setPanner(p, pos) { if (!p || !pos) return; if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z); }
+function ambLoop(name, pos) {
+  const list = SFXF.bufs[name]; if (!list || !list.length) return null;
+  const b = list[0], src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = 0;
+  src.buffer = b.buf; src.loop = true; src.connect(g);
+  let pan = null;
+  if (pos) { pan = actx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse'; pan.refDistance = 1; pan.maxDistance = 50; pan.rolloffFactor = 0.9; setPanner(pan, pos); g.connect(pan); pan.connect(sfxBus); }
+  else g.connect(sfxBus);
+  src.start(actx.currentTime, Math.random() * b.buf.duration);
+  return { src, g, pan, base: b.gain };
+}
+function updateAmbience(dt, t) {
+  if (!actx || !SFXF.done) return;
+  const on = scn.built && backdrop.visible && game.state !== 'menu';     // out in the night, not inside the cage shaft
+  amb.vol = damp(amb.vol, on ? 1 : 0, on ? 0.7 : 3, dt);
+  for (const name of ['amb-night', 'amb-wind', 'amb-fire']) {
+    const fire = name === 'amb-fire';
+    if (!amb.loops[name] && SFXF.bufs[name] && (!fire || scn.fire)) amb.loops[name] = ambLoop(name, fire ? scn.fire.at : null);
+    const L = amb.loops[name]; if (!L) continue;
+    let v = amb.vol * L.base * (fire && !scn.fire ? 0 : 1);
+    if (name === 'amb-wind') v *= 0.5 + 0.5 * Math.max(0, Math.sin(t * 0.13) * Math.sin(t * 0.071 + 1));   // it gusts and drops
+    L.g.gain.setTargetAtTime(v, actx.currentTime, 0.3);
+  }
+  if (amb.vol < 0.6) return;
+  const quiet = game.state !== 'wave';
+  for (const k of Object.keys(amb.t)) {
+    if ((amb.t[k] -= dt) > 0) continue;
+    const S = scn.spots;
+    if (k === 'sign-creak' && S.signTop) { F('sign-creak', S.signTop, 1, { jit: 0.1 }); amb.t[k] = rand(9, 20); }
+    else if (k === 'whippoorwill') { const tr = [...(S.oak || []), ...(S.cypress || [])]; if (tr.length) F('whippoorwill', wD.copy(tr[(Math.random() * tr.length) | 0]).setY(5), 1, { roll: 0.15 }); amb.t[k] = rand(18, 40); }
+    else if (k === 'door-creak' && S.house) { F('door-creak', wD.copy(S.house[0]).setY(1.4), 1, { roll: 0.12, jit: 0.05 }); amb.t[k] = rand(30, 70); }
+    else if (k === 'howl-distant') { if (quiet) { const a = rand(0, Math.PI * 2); F('howl-distant', wD.set(game.center.x + Math.sin(a) * 28, 1.5, game.center.z + Math.cos(a) * 28), 1, { roll: 0.08 }); } amb.t[k] = rand(45, 100); }   // never mid-fight: you'd take it for a hound
+    else if (k === 'train-whistle') { F('train-whistle', backdrop.localToWorld(wD.set(Math.random() < 0.5 ? -34 : 34, 3, 7.7)), 1, { roll: 0.08 }); amb.t[k] = rand(70, 150); }
+    else amb.t[k] = 10;
+  }
+}
+
+// ---- every frame
+function updateWorld(gdt, dt, t) {
+  const show = (brk.on || (vrWorld() && game.state !== 'menu')) && !cage.hidPortals;
+  brk.root.visible = show;
+  if (show && !brk.frozen) {
+    const caged = cage.group.visible ? cage.group.position : null;
+    for (const p of brk.list) {
+      if (p.broken) continue;
+      let moved = false;
+      if (p.pop < 1) { p.pop += dt / 0.4; p.g.scale.setScalar(p.pop <= 0 ? 0.001 : p.pop >= 1 ? 1 : Math.max(0.001, easeOutBack(p.pop))); moved = true; if (p.pop > 0 && p.pop - dt / 0.4 <= 0) { const q = p.g.position; for (let i = 0; i < 5; i++) inkFx.emit(q.x, 0.02, q.z, rand(-0.5, 0.5), rand(0.1, 0.5), rand(-0.5, 0.5), 0.44, 0.4, 0.34, 0.05, rand(0.4, 0.7), -0.2, 3); } }
+      if (p.hang) { p.sw += gdt; p.kick = damp(p.kick, 0, 2, gdt); const a = 0.045 + p.kick; p.pivot.rotation.set(Math.sin(p.sw * 1.6) * a * 0.6, 0, Math.sin(p.sw * 1.6 + 1.3) * a); moved = true; }
+      else if (p.jolt > 0) { p.jolt = Math.max(0, p.jolt - gdt * 3.5); const w = Math.sin((1 - p.jolt) * 22) * p.jolt * 0.16; p.pivot.rotation.set(p.jx * w, 0, p.jz * w); moved = true; }
+      if (p.lamp) { const L = p.lamp, f = 0.85 + 0.15 * Math.sin(t * 13 + L.ph) * Math.sin(t * 7.3 + L.ph * 2); L.halo.scale.setScalar(0.8 * f * L.s); L.flame.scale.set(0.035 * L.s, 0.06 * f * L.s, 1); }
+      if (caged) { p.g.getWorldPosition(wA); p.g.visible = Math.hypot(wA.x - caged.x, wA.z - caged.z) > CAGE.half + 0.25; }
+      else if (!p.g.visible) p.g.visible = true;
+      if (moved) { p.vis.updateWorldMatrix(true, false); p.inv.copy(p.vis.matrixWorld).invert(); }
+    }
+  }
+  updateDebris(gdt); updateCoins(gdt, dt); updateHaints(gdt, dt, t);
+  // the fire in the barrel, and the sprites that should vanish with the backdrop
+  const night = scn.built && backdrop.visible;
+  for (const m of scn.meshes) if (m.isSprite) m.visible = night;
+  if (scn.fire) {
+    const F0 = scn.fire, a = F0.at;
+    fireLight.intensity = night ? 2.0 * (0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 6.7) + 0.08 * Math.sin(t * 23)) : 0;
+    F0.sprites.forEach((s, i) => { const k = 0.8 + 0.25 * Math.sin(t * (7 + i * 2.3) + i * 2); s.position.set(a.x + Math.sin(t * 3 + i * 2) * 0.05, a.y + 0.1 + i * 0.05 + 0.05 * k, a.z + Math.cos(t * 2.4 + i) * 0.05); s.scale.set(0.32 * k - i * 0.05, 0.55 * k - i * 0.08, 1); });
+    if (night && gdt > 0 && (F0.ember -= gdt) <= 0) { F0.ember = rand(0.04, 0.12); sparkFx.emit(a.x + rand(-0.15, 0.15), a.y + 0.15, a.z + rand(-0.15, 0.15), rand(-0.2, 0.2), rand(0.6, 1.4), rand(-0.2, 0.2), 1, rand(0.4, 0.7), 0.15, rand(0.012, 0.025), rand(0.8, 1.6), -0.6, 0.6); }
+  }
+  updateAmbience(dt, t);
+}
+
+// ---- set-up, clean-up, and the models
+let worldWarmed = false;
+function worldCalibrate() {               // the crossroads is laid out round you: dress it
+  brk.root.position.copy(game.center); brk.root.rotation.set(0, Math.atan2(-game.front.x, -game.front.z), 0); brk.root.updateMatrixWorld(true);
+  backdrop.updateMatrixWorld(true);
+  buildScenery();
+  brk.layout = propLayout(); placeTree();
+  if (!worldWarmed) {                     // compile every new shader now, not the first time something breaks
+    worldWarmed = true;
+    const tmp = [];
+    try {
+      for (const k of Object.keys(PROP_DEFS)) for (const pt of tplFor('props', k).parts) { const m = new THREE.Mesh(pt.geo, pt.mat); m.position.set(0, -40, 0); scene.add(m); tmp.push(m); }
+      for (const s of [flameMat, haloMat, haintMat]) { const sp = new THREE.Sprite(s); sp.position.set(0, -40, 0); scene.add(sp); tmp.push(sp); }
+      coinMesh.count = 1; debMeshes.forEach(m => m.count = 1);
+      const was = brk.root.visible; brk.root.visible = true; renderer.compile(scene, camera); brk.root.visible = was;
+    } catch (e) { /* compiles on first use instead */ }
+    for (const m of tmp) scene.remove(m);
+    coinMesh.count = 0; debMeshes.forEach(m => m.count = 0);
+  }
+}
+function worldClear() {                   // off the field: no props, no haints, no nickels in the air
+  brk.on = false; brk.frozen = false;
+  for (const p of brk.list) brk.root.remove(p.g); brk.list.length = 0; brk.wave = -1;
+  for (const h of haints) scene.remove(h.sp); haints.length = 0;
+  coins.length = 0; coinMesh.count = 0; debris.length = 0;
+}
+function worldEndRun() { brk.frozen = true; for (const h of haints.slice()) dispelHaint(h, false); pocketCoins(); }
+function worldBehindWalls() {             // the cage's walls are up: put out the next wave's props unseen
+  if (brk.on && !brk.frozen && brk.wave !== game.wave + 1) refreshProps(game.wave + 1, false);
+  for (const h of haints.slice()) dispelHaint(h, false);
+}
+function worldModelStatus() {
+  const el = $('mdlStatus'); if (!el) return;
+  if (!WLOADED.length) { el.textContent = ''; return; }
+  const heavy = WLOADED.filter(m => m.tris > 12000);
+  el.textContent = ` Prop and scenery models: ${WLOADED.map(m => m.kind).join(', ')}.` + (heavy.length ? ` Heavy (aim for a few thousand triangles): ${heavy.map(m => `${m.kind} ${Math.round(m.tris / 1000)}k`).join(', ')}.` : '');
+}
+function loadWorldModels() {
+  const loader = new GLTFLoader();
+  const one = (set, dir, kind) => loader.load(`models/${dir}/${kind}.glb`, gltf => {
+    let tris = 0; gltf.scene.traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+    WMODELS[set][kind] = gltf.scene; delete TPL[set][kind];          // the stand-in steps aside
+    WLOADED.push({ set, kind, tris: Math.round(tris) }); worldModelStatus();
+    console.info(`GUN GEECHEE: models/${dir}/${kind}.glb loaded (${Math.round(tris)} triangles)`);
+    if (set === 'scene' && scn.built) { buildScenery(); if (brk.layout && brk.layout.vr) brk.layout = propLayout(); }
+  }, undefined, () => { /* not there: the stand-in it is */ });
+  for (const k of Object.keys(PROP_DEFS)) one('props', 'props', k);
+  for (const k of Object.keys(SCENE_DEFS)) one('scene', 'scenery', k);
+}
+
 // ---------------------------------------------------------------- game flow
 function setState(s) { game.state = s; game.stateT = 0; }
 function enterCalibrate() {
@@ -4679,6 +5774,7 @@ function calibrate() {
   buildFloorRing(); ringGroup.visible = true;
   buildRoads();
   backdrop.position.copy(game.center); backdrop.rotation.y = Math.atan2(-game.front.x, -game.front.z);
+  worldCalibrate();                  // the scenery (VR), the bottle tree and where the props can stand
 }
 function resetHands() {
   for (const h of handList) {
@@ -4697,6 +5793,7 @@ function clearArena() {
   for (const b of beams) b.mesh.visible = false;
   destroyChoice(); leaveJuke(true);
   game.boss = null; game.bossDue = null; game.tolls = 0; bossBar.mesh.visible = false;
+  worldClear();
 }
 function startRun() {
   clearArena();
@@ -4716,6 +5813,7 @@ function startRun() {
   VO.run = { mojo: 0, cage: 0 }; VO.queue = null; say(game.runs++ > 0 ? 'nightfall-again' : 'nine', { force: true, delay: 0.2 });
   panel.mesh.visible = false; hud.mesh.visible = true; hudKey = ''; hudSnap = true;
   sound.resume.encounter = 0;        // a fresh run starts the fight track from the top
+  brkStart();                         // the first wave's props
 }
 function buildQueue(cfg) {
   const q = []; let last = -1, streak = 0;
@@ -4742,6 +5840,7 @@ function tollBells(n) { game.tolls = n; game.tollT = 0.2; }
 function startWave(n) {
   const cfg = waveConfig(n); game.wave = n; game.waveCfg = cfg; setState('wave');
   game.clock = clockMin(n); game.charmUsed = false;
+  if (brk.on && !brk.frozen && brk.wave !== n) refreshProps(n, true);   // this wave's props (the cage ride usually brings them unseen)
   let delay = 0;
   for (const i of cfg.dirs) if (!game.active[i]) { game.active[i] = true; openPortal(i, delay); delay += 0.4; }
   if (cfg.boss) { startBoss(cfg.boss, delay); return; }
@@ -4833,6 +5932,7 @@ function endRun(won) {             // LAST CALL (or, if you saw midnight through
     if (h.hoverGun) { h.hoverGun.dispose(); h.hoverGun = null; }
     h.phase = h.gun ? 'held' : 'none'; h.timer = 0; hideRings(h);
   }
+  worldEndRun();
   game.runTime = now() - game.runStart;
   game.newBest = game.score > best;
   if (game.newBest) { best = game.score; try { localStorage.setItem('gunfu_best', String(best)); } catch (e) { /* storage blocked */ } }
@@ -5032,6 +6132,7 @@ function loop() {
     for (const h of handList) updateHand(h, dt, t);
     updateGame(dt, gdt, t);
     updateMonsters(gdt);
+    updateWorld(gdt, dt, t);           // props, scenery fire, coins, debris, haints, the night's sounds
     updateBullets(gdt);
     updateThrown(gdt);
     if (game.mode === 'relax') updateTargets(dt, t);
@@ -5055,6 +6156,7 @@ function loop() {
 try { cage.group.visible = true; cage.shaft.visible = true; renderer.compile(scene, camera); } catch (e) { /* compiles on first use instead */ }
 cage.group.visible = false; cage.shaft.visible = false;
 renderer.setAnimationLoop(loop);
+loadWorldModels();                     // props in models/props, scenery in models/scenery (stand-ins until they load)
 loadFoeModels();                       // any foe models you've dropped into models/ (the stand-ins stay until one loads)
 
 // handy for testing from the console
@@ -5063,7 +6165,8 @@ window.GUNFU = { game, monsters, hands, spawnMonster, startWave, setMeter: v => 
   relax, targets, sign, coach, startRelax, gunModel: () => gunModel,
   audio: () => ({ actx, master, sfx, SYN, music, sound, gtr: GTR.length, crackle: !!crackleBuf, duckBus, voiceBus }), cage, CAGE, cageLight,
   say, VO, VLINES, SFXF, SFX_DEFS, MTYPES, AREA1, waveConfig, startRun, startBoss, enterJuke, jukePick, juke, FOE_MODELS, spawnAt, killMonster, bossDown, igniteMonster, hitFlinch, playClip, attackPace,
-  endRun, clockText, SONGS, SPECIAL, jukeInfo: jukeCardInfo };
+  endRun, clockText, SONGS, SPECIAL, jukeInfo: jukeCardInfo,
+  world: { brk, scn, haints, coins, debris, amb, PROP_DEFS, SCENE_DEFS, TPL, WMODELS, WLOADED, tplFor, refreshProps, addProp, breakProp, hitProp, spillCoins, spawnHaint, buildScenery, segHitWorld, fireLight } };
 </script>
 </body>
 </html>
